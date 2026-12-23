@@ -1,0 +1,535 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>PDF Tool - Split</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        height: 100%;
+        font-family: "Microsoft YaHei UI", "Segoe UI", sans-serif;
+        color: #1f1f1f;
+        background: #f5f5f5;
+      }
+      body {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+        box-sizing: border-box;
+      }
+      #split-card {
+        display: flex;
+        flex-direction: column;
+        width: 100%;
+        max-width: 720px;
+        height: 100%;
+        max-height: 640px;
+        background: #ffffff;
+        border: 1px solid #e0e0e0;
+        border-radius: 8px;
+        box-shadow: 0 2px 10px rgba(0, 0, 0, 0.06);
+        overflow: hidden;
+      }
+      #split-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 14px 18px;
+        border-bottom: 1px solid #eeeeee;
+        background: #fafafa;
+      }
+      #split-title {
+        font-size: 13px;
+        font-weight: 600;
+        color: #5f5f5f;
+        user-select: none;
+      }
+      #split-add-button {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 7px 16px;
+        font-size: 13px;
+        font-family: inherit;
+        color: #ffffff;
+        background: #1f6feb;
+        border: none;
+        border-radius: 4px;
+        cursor: pointer;
+      }
+      #split-add-button:hover {
+        background: #1a5fcc;
+      }
+      #split-body {
+        flex: 1;
+        overflow: auto;
+        padding: 18px;
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+      }
+      #split-file-info {
+        font-size: 13px;
+        color: #333333;
+        word-break: break-all;
+      }
+      #split-file-info.empty {
+        color: #999999;
+      }
+      #split-file-name {
+        font-weight: 600;
+        margin-right: 8px;
+      }
+      #split-file-pages {
+        color: #666666;
+        margin-right: 8px;
+      }
+      #split-file-size {
+        color: #666666;
+      }
+      #split-modes {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+      .split-mode {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 13px;
+      }
+      .split-params {
+        display: none;
+        align-items: center;
+        gap: 8px;
+        margin-left: 22px;
+        font-size: 13px;
+      }
+      .split-params.active {
+        display: flex;
+      }
+      .split-params input {
+        width: 64px;
+        padding: 4px 6px;
+        font-size: 13px;
+        font-family: inherit;
+        border: 1px solid #cccccc;
+        border-radius: 4px;
+      }
+      .split-params select {
+        padding: 4px 6px;
+        font-size: 13px;
+        font-family: inherit;
+        border: 1px solid #cccccc;
+        border-radius: 4px;
+      }
+      #split-multi-params input {
+        width: 220px;
+      }
+      #split-footer {
+        display: flex;
+        flex-direction: column;
+        align-items: stretch;
+        gap: 8px;
+        padding: 12px 18px;
+        border-top: 1px solid #eeeeee;
+        background: #fafafa;
+      }
+      #split-progress {
+        display: none;
+        width: 100%;
+        height: 5px;
+        background: #e6e6e6;
+        border-radius: 3px;
+        overflow: hidden;
+      }
+      #split-progress.active {
+        display: block;
+      }
+      #split-progress-bar {
+        height: 100%;
+        width: 0;
+        background: #2da44e;
+        border-radius: 3px;
+        transition: width 0.15s linear;
+      }
+      #split-footer-row {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+      }
+      #split-status {
+        flex: 1;
+        font-size: 12px;
+        color: #666666;
+        word-break: break-all;
+      }
+      #split-clear-button {
+        padding: 7px 16px;
+        font-size: 13px;
+        font-family: inherit;
+        color: #333333;
+        background: #f0f0f0;
+        border: 1px solid #d0d0d0;
+        border-radius: 4px;
+        cursor: pointer;
+      }
+      #split-clear-button:hover {
+        background: #e6e6e6;
+      }
+      #split-run-button {
+        padding: 7px 20px;
+        font-size: 13px;
+        font-family: inherit;
+        color: #ffffff;
+        background: #2da44e;
+        border: none;
+        border-radius: 4px;
+        cursor: pointer;
+      }
+      #split-run-button:hover:not(:disabled) {
+        background: #268c42;
+      }
+      #split-run-button:disabled {
+        background: #b8d8c1;
+        cursor: default;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="split-card">
+      <div id="split-header">
+        <span id="split-title" data-i18n="split.title">文件拆分</span>
+        <button id="split-add-button" type="button">
+          <svg
+            width="16"
+            height="16"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M12 5v14M5 12h14" />
+          </svg>
+          <span data-i18n="split.pick_button">选择 PDF</span>
+        </button>
+      </div>
+      <div id="split-body">
+        <div id="split-file-info" class="empty">
+          <span id="split-file-name" data-i18n="split.no_file">尚未选择文件</span>
+          <span id="split-file-pages"></span>
+          <span id="split-file-size"></span>
+        </div>
+        <div id="split-modes">
+          <label class="split-mode">
+            <input type="radio" name="split-mode" value="chunks" checked />
+            <span data-i18n="split.mode.chunks">按每份页数拆分</span>
+          </label>
+          <div class="split-params active" id="split-chunks-params">
+            <span data-i18n="split.chunk_label">每份页数</span>
+            <input id="split-chunk-size" type="number" min="1" value="2" />
+          </div>
+
+          <label class="split-mode">
+            <input type="radio" name="split-mode" value="multi" />
+            <span data-i18n="split.mode.multi">按多个范围拆分</span>
+          </label>
+          <div class="split-params" id="split-multi-params">
+            <span data-i18n="split.ranges_label">范围</span>
+            <input
+              id="split-ranges"
+              type="text"
+              placeholder="2-4,5-7,8-8,9"
+              data-i18n-placeholder="split.ranges_placeholder"
+            />
+          </div>
+
+          <label class="split-mode">
+            <input type="radio" name="split-mode" value="size" />
+            <span data-i18n="split.mode.size">按文件大小拆分</span>
+          </label>
+          <div class="split-params" id="split-size-params">
+            <span data-i18n="split.size_label">每份大小</span>
+            <input id="split-size" type="number" min="0" step="0.1" value="1" />
+            <select id="split-size-unit">
+              <option value="KB">KB</option>
+              <option value="MB">MB</option>
+            </select>
+          </div>
+        </div>
+      </div>
+      <div id="split-footer">
+        <div id="split-progress">
+          <div id="split-progress-bar"></div>
+        </div>
+        <div id="split-footer-row">
+          <span id="split-status"></span>
+          <button id="split-clear-button" type="button" data-i18n="split.clear_button">
+            清空
+          </button>
+          <button id="split-run-button" type="button" disabled data-i18n="split.run_button">
+            拆分
+          </button>
+        </div>
+      </div>
+    </div>
+    <script>
+      (function () {
+        var addButton = document.getElementById("split-add-button");
+        var clearButton = document.getElementById("split-clear-button");
+        var runButton = document.getElementById("split-run-button");
+        var statusEl = document.getElementById("split-status");
+        var progressEl = document.getElementById("split-progress");
+        var progressBar = document.getElementById("split-progress-bar");
+        var fileInfo = document.getElementById("split-file-info");
+        var fileNameEl = document.getElementById("split-file-name");
+        var filePagesEl = document.getElementById("split-file-pages");
+        var fileSizeEl = document.getElementById("split-file-size");
+        var chunksParams = document.getElementById("split-chunks-params");
+        var multiParams = document.getElementById("split-multi-params");
+        var sizeParams = document.getElementById("split-size-params");
+        var chunkSizeInput = document.getElementById("split-chunk-size");
+        var rangesInput = document.getElementById("split-ranges");
+        var sizeInput = document.getElementById("split-size");
+        var sizeUnitSelect = document.getElementById("split-size-unit");
+
+        var i18n = {};
+        var current = null;
+
+        function t(key, fallback) {
+          if (i18n && typeof i18n[key] === "string") {
+            return i18n[key];
+          }
+          return fallback || key;
+        }
+
+        function format(template, value) {
+          return String(template).replace("{n}", String(value));
+        }
+
+        function formatSize(bytes) {
+          var value = Number(bytes);
+          if (!isFinite(value) || value <= 0) {
+            return "";
+          }
+          if (value < 1024) {
+            return "1K";
+          }
+          if (value >= 1024 * 1024) {
+            return (value / (1024 * 1024)).toFixed(1) + " MB";
+          }
+          return (value / 1024).toFixed(1) + " KB";
+        }
+
+        function send(type, extra) {
+          var msg = { type: type };
+          if (extra) {
+            Object.keys(extra).forEach(function (key) {
+              msg[key] = extra[key];
+            });
+          }
+          var payload = JSON.stringify(msg);
+          if (window.__bridge && typeof window.__bridge.handleIpc === "function") {
+            window.__bridge.handleIpc(payload);
+            return;
+          }
+          if (window.ipc && typeof window.ipc.postMessage === "function") {
+            window.ipc.postMessage(payload);
+          }
+        }
+
+        function setStatus(text) {
+          statusEl.textContent = text || "";
+        }
+
+        function selectedMode() {
+          var input = document.querySelector('input[name="split-mode"]:checked');
+          return input ? input.value : "chunks";
+        }
+
+        function updateModeVisibility() {
+          var mode = selectedMode();
+          chunksParams.classList.toggle("active", mode === "chunks");
+          multiParams.classList.toggle("active", mode === "multi");
+          sizeParams.classList.toggle("active", mode === "size");
+        }
+
+        function updateRunState() {
+          runButton.disabled = !current;
+        }
+
+        function clampInputs() {
+          if (!current) {
+            return;
+          }
+          var pages = current.pages;
+          chunkSizeInput.max = String(pages);
+          if (Number(chunkSizeInput.value) > pages) {
+            chunkSizeInput.value = String(pages);
+          }
+          if (!chunkSizeInput.value || Number(chunkSizeInput.value) < 1) {
+            chunkSizeInput.value = "1";
+          }
+        }
+
+        window.splitSetFile = function (info) {
+          if (!info || typeof info !== "object" || typeof info.path !== "string") {
+            current = null;
+            fileInfo.classList.add("empty");
+            fileNameEl.textContent = t("split.no_file", "尚未选择文件");
+            filePagesEl.textContent = "";
+            fileSizeEl.textContent = "";
+            updateRunState();
+            return;
+          }
+          current = { path: info.path, name: info.name || info.path, pages: Number(info.pages) || 0 };
+          fileInfo.classList.remove("empty");
+          fileNameEl.textContent = current.name;
+          filePagesEl.textContent = format(
+            t("split.file_pages", "共 {n} 页"),
+            current.pages,
+          );
+          fileSizeEl.textContent = format(t("split.file_size", "{n}"), formatSize(info.size_bytes));
+          clampInputs();
+          updateRunState();
+          updateModeVisibility();
+        };
+
+        function setProgress(current, total) {
+          progressEl.classList.add("active");
+          var ratio = total > 0 ? Math.min(1, Math.max(0, current / total)) : 0;
+          progressBar.style.width = String(Math.round(ratio * 100)) + "%";
+        }
+
+        function hideProgress() {
+          progressEl.classList.remove("active");
+          progressBar.style.width = "0%";
+        }
+
+        function setRunning(running) {
+          addButton.disabled = running;
+          clearButton.disabled = running;
+          runButton.disabled = running || !current;
+          var radios = document.querySelectorAll('input[name="split-mode"]');
+          for (var i = 0; i < radios.length; i += 1) {
+            radios[i].disabled = running;
+          }
+          chunkSizeInput.disabled = running;
+          rangesInput.disabled = running;
+          sizeInput.disabled = running;
+          sizeUnitSelect.disabled = running;
+        }
+
+        window.splitShowProgress = function (current, total) {
+          setRunning(true);
+          setProgress(current, total);
+          var template = t("split.status_progress", "正在拆分 {current}/{total}…");
+          setStatus(
+            String(template)
+              .replace("{current}", String(current))
+              .replace("{total}", String(total)),
+          );
+        };
+
+        window.splitShowResult = function (result) {
+          if (!result || typeof result !== "object") {
+            return;
+          }
+          setRunning(false);
+          hideProgress();
+          if (result.ok) {
+            var files = Array.isArray(result.files) ? result.files : [];
+            var count = files.length;
+            var message = format(t("split.status_split", "已拆分 {n} 个文件："), count);
+            if (result.dir) {
+              message += result.dir;
+            }
+            setStatus(message);
+          } else if (result.cancelled) {
+            setStatus(t("split.status_cancelled", "已取消"));
+          } else {
+            setStatus(t("split.status_failed", "拆分失败：") + (result.error || ""));
+          }
+        };
+
+        window.applyI18n = function (messages) {
+          if (messages && typeof messages === "object") {
+            i18n = messages;
+          }
+          var nodes = document.querySelectorAll("[data-i18n]");
+          for (var i = 0; i < nodes.length; i += 1) {
+            var key = nodes[i].getAttribute("data-i18n");
+            if (i18n && typeof i18n[key] === "string") {
+              nodes[i].textContent = i18n[key];
+            }
+          }
+          var placeholders = document.querySelectorAll("[data-i18n-placeholder]");
+          for (var j = 0; j < placeholders.length; j += 1) {
+            var phKey = placeholders[j].getAttribute("data-i18n-placeholder");
+            if (i18n && typeof i18n[phKey] === "string") {
+              placeholders[j].setAttribute("placeholder", i18n[phKey]);
+            }
+          }
+          if (current) {
+            window.splitSetFile(current);
+          }
+        };
+
+        var radios = document.querySelectorAll('input[name="split-mode"]');
+        for (var i = 0; i < radios.length; i += 1) {
+          radios[i].addEventListener("change", updateModeVisibility);
+        }
+
+        addButton.addEventListener("click", function () {
+          send("split-pick-file");
+        });
+
+        clearButton.addEventListener("click", function () {
+          window.splitSetFile(null);
+          setStatus("");
+        });
+
+        runButton.addEventListener("click", function () {
+          if (!current) {
+            return;
+          }
+          var mode = selectedMode();
+          var extra = { path: current.path, mode: mode };
+          if (mode === "chunks") {
+            extra.chunk_size = Number(chunkSizeInput.value) || 1;
+          } else if (mode === "size") {
+            var sizeValue = Number(sizeInput.value);
+            if (!sizeValue || sizeValue <= 0) {
+              setStatus(t("split.status_bad_size", "请输入有效的拆分大小"));
+              return;
+            }
+            extra.size = String(sizeValue) + (sizeUnitSelect.value || "KB");
+          } else {
+            var ranges = (rangesInput.value || "").trim();
+            if (!ranges) {
+              setStatus(t("split.status_bad_ranges", "请输入拆分范围，例如 2-4,5-7,8-8,9"));
+              return;
+            }
+            extra.ranges = ranges;
+          }
+          setStatus(t("split.status_splitting", "正在拆分…"));
+          setRunning(true);
+          setProgress(0, 1);
+          send("split-request", extra);
+        });
+
+        updateRunState();
+        updateModeVisibility();
+      })();
+    </script>
+    <script src="app/qwebchannel.js"></script>
+    <script src="app/qwebchannel_boot.js"></script>
+  </body>
+</html>

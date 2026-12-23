@@ -1,0 +1,432 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>PDF Tool - Merge</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        height: 100%;
+        font-family: "Microsoft YaHei UI", "Segoe UI", sans-serif;
+        color: #1f1f1f;
+        background: #f5f5f5;
+      }
+      body {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+        box-sizing: border-box;
+      }
+      #merge-card {
+        display: flex;
+        flex-direction: column;
+        width: 100%;
+        max-width: 720px;
+        height: 100%;
+        max-height: 640px;
+        background: #ffffff;
+        border: 1px solid #e0e0e0;
+        border-radius: 8px;
+        box-shadow: 0 2px 10px rgba(0, 0, 0, 0.06);
+        overflow: hidden;
+      }
+      #merge-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 14px 18px;
+        border-bottom: 1px solid #eeeeee;
+        background: #fafafa;
+      }
+      #merge-title {
+        font-size: 13px;
+        font-weight: 600;
+        color: #5f5f5f;
+        user-select: none;
+      }
+      #merge-add-button {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 7px 16px;
+        font-size: 13px;
+        font-family: inherit;
+        color: #ffffff;
+        background: #1f6feb;
+        border: none;
+        border-radius: 6px;
+        cursor: pointer;
+      }
+      #merge-add-button:hover {
+        background: #1a5fcc;
+      }
+      #merge-add-button:active {
+        background: #164faa;
+      }
+      #merge-list {
+        flex: 1 1 auto;
+        overflow-y: auto;
+        margin: 0;
+        padding: 6px 0;
+        list-style: none;
+      }
+      #merge-list li {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 9px 18px;
+        border-bottom: 1px solid #f3f3f3;
+      }
+      .merge-index {
+        flex: 0 0 auto;
+        width: 26px;
+        text-align: right;
+        font-size: 12px;
+        color: #8a8a8a;
+      }
+      .merge-name {
+        flex: 0 0 auto;
+        font-size: 13px;
+        font-weight: 500;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        max-width: 40%;
+      }
+      .merge-path {
+        flex: 1 1 auto;
+        font-size: 12px;
+        color: #8a8a8a;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .merge-actions {
+        flex: 0 0 auto;
+        display: flex;
+        gap: 4px;
+      }
+      .merge-actions button {
+        min-width: 28px;
+        padding: 4px 8px;
+        font-size: 12px;
+        font-family: inherit;
+        color: #444444;
+        background: #f2f2f2;
+        border: 1px solid #dddddd;
+        border-radius: 4px;
+        cursor: pointer;
+      }
+      .merge-actions button:hover:not(:disabled) {
+        background: #e8f0fe;
+        border-color: #b6cffb;
+      }
+      .merge-actions button:disabled {
+        color: #bbbbbb;
+        cursor: default;
+      }
+      #merge-empty {
+        padding: 18px;
+        font-size: 13px;
+        color: #9a9a9a;
+        text-align: center;
+        user-select: none;
+      }
+      #merge-footer {
+        flex: 0 0 auto;
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 14px 18px;
+        border-top: 1px solid #eeeeee;
+        background: #fafafa;
+      }
+      #merge-status {
+        flex: 1 1 auto;
+        font-size: 12px;
+        color: #8a8a8a;
+      }
+      #merge-clear-button {
+        padding: 7px 14px;
+        font-size: 13px;
+        font-family: inherit;
+        color: #444444;
+        background: #f2f2f2;
+        border: 1px solid #dddddd;
+        border-radius: 6px;
+        cursor: pointer;
+      }
+      #merge-clear-button:hover {
+        background: #eaeaea;
+      }
+      #merge-run-button {
+        padding: 8px 24px;
+        font-size: 13px;
+        font-weight: 600;
+        font-family: inherit;
+        color: #ffffff;
+        background: #2ea043;
+        border: none;
+        border-radius: 6px;
+        cursor: pointer;
+      }
+      #merge-run-button:hover:not(:disabled) {
+        background: #26863a;
+      }
+      #merge-run-button:disabled {
+        background: #b8d8c1;
+        cursor: default;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="merge-card">
+      <div id="merge-header">
+        <span id="merge-title" data-i18n="merge.title">文件合并</span>
+        <button id="merge-add-button" type="button">
+          <svg
+            width="16"
+            height="16"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M12 5v14M5 12h14" />
+          </svg>
+          <span data-i18n="merge.add_button">添加文件</span>
+        </button>
+      </div>
+      <ul id="merge-list">
+        <li id="merge-empty-item">
+          <span id="merge-empty" data-i18n="merge.empty">尚未添加文件，请点击「添加文件」</span>
+        </li>
+      </ul>
+      <div id="merge-footer">
+        <span id="merge-status"></span>
+        <button id="merge-clear-button" type="button" data-i18n="merge.clear_button">
+          清空
+        </button>
+        <button id="merge-run-button" type="button" disabled data-i18n="merge.run_button">
+          合并
+        </button>
+      </div>
+    </div>
+    <script>
+      (function () {
+        var listEl = document.getElementById("merge-list");
+        var addButton = document.getElementById("merge-add-button");
+        var clearButton = document.getElementById("merge-clear-button");
+        var runButton = document.getElementById("merge-run-button");
+        var statusEl = document.getElementById("merge-status");
+
+        var i18n = {};
+        var items = [];
+
+        function t(key, fallback) {
+          if (i18n && typeof i18n[key] === "string") {
+            return i18n[key];
+          }
+          return fallback || key;
+        }
+
+        function send(type, extra) {
+          var msg = { type: type };
+          if (extra) {
+            Object.keys(extra).forEach(function (key) {
+              msg[key] = extra[key];
+            });
+          }
+          var payload = JSON.stringify(msg);
+          if (window.__bridge && typeof window.__bridge.handleIpc === "function") {
+            window.__bridge.handleIpc(payload);
+            return;
+          }
+          if (window.ipc && typeof window.ipc.postMessage === "function") {
+            window.ipc.postMessage(payload);
+          }
+        }
+
+        function setStatus(text) {
+          statusEl.textContent = text || "";
+        }
+
+        function updateRunState() {
+          runButton.disabled = items.length < 2;
+        }
+
+        function renderEmpty() {
+          listEl.textContent = "";
+          var li = document.createElement("li");
+          li.id = "merge-empty-item";
+          var span = document.createElement("span");
+          span.id = "merge-empty";
+          span.textContent = t("merge.empty", "尚未添加文件，请点击「添加文件」");
+          li.appendChild(span);
+          listEl.appendChild(li);
+        }
+
+        function render() {
+          listEl.textContent = "";
+          if (items.length === 0) {
+            renderEmpty();
+            updateRunState();
+            return;
+          }
+          items.forEach(function (item, index) {
+            var li = document.createElement("li");
+
+            var indexEl = document.createElement("span");
+            indexEl.className = "merge-index";
+            indexEl.textContent = String(index + 1) + ".";
+            li.appendChild(indexEl);
+
+            var nameEl = document.createElement("span");
+            nameEl.className = "merge-name";
+            nameEl.textContent = item.name || "";
+            li.appendChild(nameEl);
+
+            var pathEl = document.createElement("span");
+            pathEl.className = "merge-path";
+            pathEl.textContent = item.path || "";
+            pathEl.title = item.path || "";
+            li.appendChild(pathEl);
+
+            var actions = document.createElement("div");
+            actions.className = "merge-actions";
+
+            var upBtn = document.createElement("button");
+            upBtn.type = "button";
+            upBtn.textContent = "↑";
+            upBtn.title = t("merge.move_up", "上移");
+            upBtn.disabled = index === 0;
+            upBtn.addEventListener("click", function () {
+              moveItem(index, index - 1);
+            });
+            actions.appendChild(upBtn);
+
+            var downBtn = document.createElement("button");
+            downBtn.type = "button";
+            downBtn.textContent = "↓";
+            downBtn.title = t("merge.move_down", "下移");
+            downBtn.disabled = index === items.length - 1;
+            downBtn.addEventListener("click", function () {
+              moveItem(index, index + 1);
+            });
+            actions.appendChild(downBtn);
+
+            var removeBtn = document.createElement("button");
+            removeBtn.type = "button";
+            removeBtn.textContent = "×";
+            removeBtn.title = t("merge.remove", "移除");
+            removeBtn.addEventListener("click", function () {
+              removeItem(index);
+            });
+            actions.appendChild(removeBtn);
+
+            li.appendChild(actions);
+            listEl.appendChild(li);
+          });
+          updateRunState();
+        }
+
+        function moveItem(from, to) {
+          if (to < 0 || to >= items.length) {
+            return;
+          }
+          var moved = items.splice(from, 1)[0];
+          items.splice(to, 0, moved);
+          render();
+        }
+
+        function removeItem(index) {
+          items.splice(index, 1);
+          render();
+        }
+
+        function normalizePath(path) {
+          return String(path || "").toLowerCase();
+        }
+
+        window.mergeAddFiles = function (files) {
+          if (!Array.isArray(files)) {
+            return;
+          }
+          files.forEach(function (entry) {
+            if (!entry || typeof entry.path !== "string") {
+              return;
+            }
+            var exists = items.some(function (item) {
+              return normalizePath(item.path) === normalizePath(entry.path);
+            });
+            if (exists) {
+              return;
+            }
+            items.push({ name: entry.name || entry.path, path: entry.path });
+          });
+          setStatus("");
+          render();
+        };
+
+        window.mergeShowResult = function (result) {
+          if (!result || typeof result !== "object") {
+            return;
+          }
+          if (result.ok) {
+            setStatus(t("merge.status_merged", "已合并：") + (result.path || ""));
+          } else if (result.cancelled) {
+            setStatus(t("merge.status_cancelled", "已取消"));
+          } else {
+            setStatus(t("merge.status_failed", "合并失败：") + (result.error || ""));
+          }
+        };
+
+        window.applyI18n = function (messages) {
+          if (messages && typeof messages === "object") {
+            i18n = messages;
+          }
+          var nodes = document.querySelectorAll("[data-i18n]");
+          for (var i = 0; i < nodes.length; i += 1) {
+            var key = nodes[i].getAttribute("data-i18n");
+            if (i18n && typeof i18n[key] === "string") {
+              nodes[i].textContent = i18n[key];
+            }
+          }
+          render();
+        };
+
+        addButton.addEventListener("click", function () {
+          send("merge-pick-files");
+        });
+
+        clearButton.addEventListener("click", function () {
+          items = [];
+          setStatus("");
+          render();
+        });
+
+        runButton.addEventListener("click", function () {
+          if (items.length < 2) {
+            return;
+          }
+          var paths = items.map(function (item) {
+            return item.path;
+          });
+          setStatus(t("merge.status_merging", "正在合并…"));
+          send("merge-request", { files: paths });
+        });
+
+        render();
+      })();
+    </script>
+    <script src="app/qwebchannel.js"></script>
+    <script src="app/qwebchannel_boot.js"></script>
+  </body>
+</html>

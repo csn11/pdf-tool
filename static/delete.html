@@ -1,0 +1,409 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>PDF Tool - Delete Pages</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        height: 100%;
+        font-family: "Microsoft YaHei UI", "Segoe UI", sans-serif;
+        color: #1f1f1f;
+        background: #f5f5f5;
+      }
+      body {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+        box-sizing: border-box;
+      }
+      #delete-card {
+        display: flex;
+        flex-direction: column;
+        width: 100%;
+        max-width: 720px;
+        height: 100%;
+        max-height: 640px;
+        background: #ffffff;
+        border: 1px solid #e0e0e0;
+        border-radius: 8px;
+        box-shadow: 0 2px 10px rgba(0, 0, 0, 0.06);
+        overflow: hidden;
+      }
+      #delete-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 14px 18px;
+        border-bottom: 1px solid #eeeeee;
+        background: #fafafa;
+      }
+      #delete-title {
+        font-size: 13px;
+        font-weight: 600;
+        color: #5f5f5f;
+        user-select: none;
+      }
+      #delete-add-button {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 7px 16px;
+        font-size: 13px;
+        font-family: inherit;
+        color: #ffffff;
+        background: #1f6feb;
+        border: none;
+        border-radius: 4px;
+        cursor: pointer;
+      }
+      #delete-add-button:hover {
+        background: #1a5fcc;
+      }
+      #delete-body {
+        flex: 1;
+        overflow: auto;
+        padding: 18px;
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+      }
+      #delete-file-info {
+        font-size: 13px;
+        color: #333333;
+        word-break: break-all;
+      }
+      #delete-file-info.empty {
+        color: #999999;
+      }
+      #delete-file-name {
+        font-weight: 600;
+        margin-right: 8px;
+      }
+      #delete-file-pages {
+        color: #666666;
+        margin-right: 8px;
+      }
+      #delete-file-size {
+        color: #666666;
+      }
+      #delete-params {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 13px;
+      }
+      #delete-params input {
+        width: 220px;
+        padding: 4px 6px;
+        font-size: 13px;
+        font-family: inherit;
+        border: 1px solid #cccccc;
+        border-radius: 4px;
+      }
+      #delete-hint {
+        font-size: 12px;
+        color: #888888;
+      }
+      #delete-footer {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        padding: 12px 18px;
+        border-top: 1px solid #eeeeee;
+        background: #fafafa;
+      }
+      #delete-progress {
+        display: none;
+        height: 4px;
+        background: #e0e0e0;
+        border-radius: 2px;
+        overflow: hidden;
+      }
+      #delete-progress.active {
+        display: block;
+      }
+      #delete-progress-bar {
+        height: 100%;
+        width: 0%;
+        background: #1f6feb;
+        transition: width 0.2s ease;
+      }
+      #delete-footer-row {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      #delete-status {
+        flex: 1;
+        font-size: 12px;
+        color: #666666;
+        word-break: break-all;
+      }
+      #delete-clear-button,
+      #delete-run-button {
+        padding: 7px 16px;
+        font-size: 13px;
+        font-family: inherit;
+        border-radius: 4px;
+        cursor: pointer;
+      }
+      #delete-clear-button {
+        color: #333333;
+        background: #ffffff;
+        border: 1px solid #cccccc;
+      }
+      #delete-clear-button:hover {
+        background: #f0f0f0;
+      }
+      #delete-run-button {
+        color: #ffffff;
+        background: #1f6feb;
+        border: none;
+      }
+      #delete-run-button:hover {
+        background: #1a5fcc;
+      }
+      #delete-run-button:disabled {
+        background: #a9c3ee;
+        cursor: not-allowed;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="delete-card">
+      <div id="delete-header">
+        <span id="delete-title" data-i18n="delete.title">删除 PDF 页</span>
+        <button id="delete-add-button" type="button" data-i18n="delete.pick_button">
+          选择 PDF
+        </button>
+      </div>
+      <div id="delete-body">
+        <div id="delete-file-info" class="empty">
+          <span id="delete-file-name" data-i18n="delete.no_file">尚未选择文件</span>
+          <span id="delete-file-pages"></span>
+          <span id="delete-file-size"></span>
+        </div>
+        <div id="delete-params">
+          <span data-i18n="delete.ranges_label">删除页码</span>
+          <input
+            id="delete-ranges"
+            type="text"
+            placeholder="2-4,5-7,8-8,9"
+            data-i18n-placeholder="delete.ranges_placeholder"
+          />
+        </div>
+        <div id="delete-hint" data-i18n="delete.hint">
+          输入要删除的页码，例如 2-4,5-7,8-8,9，保留其余页
+        </div>
+      </div>
+      <div id="delete-footer">
+        <div id="delete-progress">
+          <div id="delete-progress-bar"></div>
+        </div>
+        <div id="delete-footer-row">
+          <span id="delete-status"></span>
+          <button id="delete-clear-button" type="button" data-i18n="delete.clear_button">
+            清空
+          </button>
+          <button
+            id="delete-run-button"
+            type="button"
+            disabled
+            data-i18n="delete.run_button"
+          >
+            删除
+          </button>
+        </div>
+      </div>
+    </div>
+    <script>
+      (function () {
+        var addButton = document.getElementById("delete-add-button");
+        var clearButton = document.getElementById("delete-clear-button");
+        var runButton = document.getElementById("delete-run-button");
+        var statusEl = document.getElementById("delete-status");
+        var progressEl = document.getElementById("delete-progress");
+        var progressBar = document.getElementById("delete-progress-bar");
+        var fileInfo = document.getElementById("delete-file-info");
+        var fileNameEl = document.getElementById("delete-file-name");
+        var filePagesEl = document.getElementById("delete-file-pages");
+        var fileSizeEl = document.getElementById("delete-file-size");
+        var rangesInput = document.getElementById("delete-ranges");
+
+        var i18n = {};
+        var current = null;
+
+        function t(key, fallback) {
+          if (i18n && typeof i18n[key] === "string") {
+            return i18n[key];
+          }
+          return fallback || key;
+        }
+
+        function format(template, value) {
+          return String(template).replace("{n}", String(value));
+        }
+
+        function formatSize(bytes) {
+          var value = Number(bytes);
+          if (!isFinite(value) || value <= 0) {
+            return "";
+          }
+          if (value < 1024) {
+            return "1K";
+          }
+          if (value >= 1024 * 1024) {
+            return (value / (1024 * 1024)).toFixed(1) + " MB";
+          }
+          return (value / 1024).toFixed(1) + " KB";
+        }
+
+        function send(type, extra) {
+          var msg = { type: type };
+          if (extra) {
+            Object.keys(extra).forEach(function (key) {
+              msg[key] = extra[key];
+            });
+          }
+          var payload = JSON.stringify(msg);
+          if (window.__bridge && typeof window.__bridge.handleIpc === "function") {
+            window.__bridge.handleIpc(payload);
+            return;
+          }
+          if (window.ipc && typeof window.ipc.postMessage === "function") {
+            window.ipc.postMessage(payload);
+          }
+        }
+
+        function setStatus(text) {
+          statusEl.textContent = text || "";
+        }
+
+        function updateRunState() {
+          runButton.disabled = !current;
+        }
+
+        function setProgress(value, total) {
+          progressEl.classList.add("active");
+          var ratio = total > 0 ? Math.min(1, Math.max(0, value / total)) : 0;
+          progressBar.style.width = String(Math.round(ratio * 100)) + "%";
+        }
+
+        function hideProgress() {
+          progressEl.classList.remove("active");
+          progressBar.style.width = "0%";
+        }
+
+        function setRunning(running) {
+          addButton.disabled = running;
+          clearButton.disabled = running;
+          runButton.disabled = running || !current;
+          rangesInput.disabled = running;
+        }
+
+        window.deleteSetFile = function (info) {
+          if (!info || typeof info !== "object" || typeof info.path !== "string") {
+            current = null;
+            fileInfo.classList.add("empty");
+            fileNameEl.textContent = t("delete.no_file", "尚未选择文件");
+            filePagesEl.textContent = "";
+            fileSizeEl.textContent = "";
+            updateRunState();
+            return;
+          }
+          current = { path: info.path, name: info.name || info.path, pages: Number(info.pages) || 0 };
+          fileInfo.classList.remove("empty");
+          fileNameEl.textContent = current.name;
+          filePagesEl.textContent = format(t("delete.file_pages", "共 {n} 页"), current.pages);
+          fileSizeEl.textContent = format(t("delete.file_size", "{n}"), formatSize(info.size_bytes));
+          updateRunState();
+        };
+
+        window.deleteShowProgress = function (value, total) {
+          setRunning(true);
+          setProgress(value, total);
+          var template = t("delete.status_progress", "正在删除 {current}/{total}…");
+          setStatus(
+            String(template)
+              .replace("{current}", String(value))
+              .replace("{total}", String(total)),
+          );
+        };
+
+        window.deleteShowResult = function (result) {
+          if (!result || typeof result !== "object") {
+            return;
+          }
+          setRunning(false);
+          hideProgress();
+          if (result.ok) {
+            var message = format(
+              t("delete.status_done", "已删除所选页，保存为：{n}"),
+              result.path || "",
+            );
+            setStatus(message);
+          } else {
+            setStatus(t("delete.status_failed", "删除失败：") + (result.error || ""));
+          }
+        };
+
+        window.applyI18n = function (messages) {
+          if (messages && typeof messages === "object") {
+            i18n = messages;
+          }
+          var nodes = document.querySelectorAll("[data-i18n]");
+          for (var i = 0; i < nodes.length; i += 1) {
+            var key = nodes[i].getAttribute("data-i18n");
+            if (i18n && typeof i18n[key] === "string") {
+              nodes[i].textContent = i18n[key];
+            }
+          }
+          var placeholders = document.querySelectorAll("[data-i18n-placeholder]");
+          for (var j = 0; j < placeholders.length; j += 1) {
+            var phKey = placeholders[j].getAttribute("data-i18n-placeholder");
+            if (i18n && typeof i18n[phKey] === "string") {
+              placeholders[j].setAttribute("placeholder", i18n[phKey]);
+            }
+          }
+          if (current) {
+            window.deleteSetFile(current);
+          }
+        };
+
+        addButton.addEventListener("click", function () {
+          send("delete-pick-file");
+        });
+
+        clearButton.addEventListener("click", function () {
+          window.deleteSetFile(null);
+          rangesInput.value = "";
+          setStatus("");
+        });
+
+        runButton.addEventListener("click", function () {
+          if (!current) {
+            return;
+          }
+          var ranges = (rangesInput.value || "").trim();
+          if (!ranges) {
+            setStatus(t("delete.status_bad_ranges", "请输入要删除的页码，例如 2-4,5-7,8-8,9"));
+            return;
+          }
+          setStatus(t("delete.status_deleting", "正在删除…"));
+          setRunning(true);
+          setProgress(0, 1);
+          send("delete-request", { path: current.path, ranges: ranges });
+        });
+
+        updateRunState();
+      })();
+    </script>
+    <script src="app/qwebchannel.js"></script>
+    <script src="app/qwebchannel_boot.js"></script>
+  </body>
+</html>

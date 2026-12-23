@@ -1,0 +1,145 @@
+﻿/*
+ * Custom styling for the application-owned viewer entry.
+ *
+ * Loaded after the official viewer.css. Native element ids and the toolbar
+ * DOM structure are preserved on purpose:
+ *   - viewer.mjs binds behavior by id, so nodes must never be removed;
+ *   - the toolbar relies on flex layout, so hiding buttons (display: none)
+ *     changes the remaining flex distribution and breaks the page layout.
+ *
+ * The Tk toolbar sits above the viewer and drives the same actions, so these
+ * entries stay visible; they are only restyled to read as editable actions
+ * and to make the search box distinct from the page navigation fields.
+ */
+
+#editorHighlightButton,
+#editorFreeTextButton,
+#editorInkButton,
+#editorStampButton,
+#editorSignatureButton {
+  border-radius: 4px;
+}
+
+#printButton,
+#downloadButton {
+  border-radius: 4px;
+  background-color: rgb(0 98 250 / 0.1);
+}
+
+#printButton:hover,
+#downloadButton:hover {
+  background-color: rgb(0 98 250 / 0.2);
+}
+
+#findInput {
+  min-width: 150px;
+}
+
+/*
+ * Quick-access tools moved out of the secondary (overflow) menu onto the main
+ * toolbar so they render as icon buttons alongside Print/Download.
+ *
+ * viewer.css scopes their ::before icon masks under
+ * #secondaryToolbarButtonContainer. Those nodes now live in #quickTools, so the
+ * container-scoped rules no longer match. Re-declare the masks here by id,
+ * reusing the same --secondaryToolbarButton-* / --toolbarButton-* variables
+ * defined in :root, to keep a single icon source.
+ */
+#presentationMode::before {
+  -webkit-mask-image: url(../pdfjs/web/images/toolbarButton-presentationMode.svg);
+  mask-image: url(../pdfjs/web/images/toolbarButton-presentationMode.svg);
+}
+
+#secondaryOpenFile::before {
+  -webkit-mask-image: url(../pdfjs/web/images/toolbarButton-openFile.svg);
+  mask-image: url(../pdfjs/web/images/toolbarButton-openFile.svg);
+}
+
+#firstPage::before {
+  -webkit-mask-image: url(../pdfjs/web/images/secondaryToolbarButton-firstPage.svg);
+  mask-image: url(../pdfjs/web/images/secondaryToolbarButton-firstPage.svg);
+}
+
+#lastPage::before {
+  -webkit-mask-image: url(../pdfjs/web/images/secondaryToolbarButton-lastPage.svg);
+  mask-image: url(../pdfjs/web/images/secondaryToolbarButton-lastPage.svg);
+}
+
+#pageRotateCcw::before {
+  -webkit-mask-image: url(../pdfjs/web/images/secondaryToolbarButton-rotateCcw.svg);
+  mask-image: url(../pdfjs/web/images/secondaryToolbarButton-rotateCcw.svg);
+}
+
+#pageRotateCw::before {
+  -webkit-mask-image: url(../pdfjs/web/images/secondaryToolbarButton-rotateCw.svg);
+  mask-image: url(../pdfjs/web/images/secondaryToolbarButton-rotateCw.svg);
+}
+
+#cursorSelectTool::before {
+  -webkit-mask-image: url(../pdfjs/web/images/secondaryToolbarButton-selectTool.svg);
+  mask-image: url(../pdfjs/web/images/secondaryToolbarButton-selectTool.svg);
+}
+
+#cursorHandTool::before {
+  -webkit-mask-image: url(../pdfjs/web/images/secondaryToolbarButton-handTool.svg);
+  mask-image: url(../pdfjs/web/images/secondaryToolbarButton-handTool.svg);
+}
+
+#scrollPage::before {
+  -webkit-mask-image: url(../pdfjs/web/images/secondaryToolbarButton-scrollPage.svg);
+  mask-image: url(../pdfjs/web/images/secondaryToolbarButton-scrollPage.svg);
+}
+
+#scrollVertical::before {
+  -webkit-mask-image: url(../pdfjs/web/images/secondaryToolbarButton-scrollVertical.svg);
+  mask-image: url(../pdfjs/web/images/secondaryToolbarButton-scrollVertical.svg);
+}
+
+#scrollHorizontal::before {
+  -webkit-mask-image: url(../pdfjs/web/images/secondaryToolbarButton-scrollHorizontal.svg);
+  mask-image: url(../pdfjs/web/images/secondaryToolbarButton-scrollHorizontal.svg);
+}
+
+#scrollWrapped::before {
+  -webkit-mask-image: url(../pdfjs/web/images/secondaryToolbarButton-scrollWrapped.svg);
+  mask-image: url(../pdfjs/web/images/secondaryToolbarButton-scrollWrapped.svg);
+}
+
+#spreadNone::before {
+  -webkit-mask-image: url(../pdfjs/web/images/secondaryToolbarButton-spreadNone.svg);
+  mask-image: url(../pdfjs/web/images/secondaryToolbarButton-spreadNone.svg);
+}
+
+#spreadOdd::before {
+  -webkit-mask-image: url(../pdfjs/web/images/secondaryToolbarButton-spreadOdd.svg);
+  mask-image: url(../pdfjs/web/images/secondaryToolbarButton-spreadOdd.svg);
+}
+
+#spreadEven::before {
+  -webkit-mask-image: url(../pdfjs/web/images/secondaryToolbarButton-spreadEven.svg);
+  mask-image: url(../pdfjs/web/images/secondaryToolbarButton-spreadEven.svg);
+}
+
+#documentProperties::before {
+  -webkit-mask-image: url(../pdfjs/web/images/secondaryToolbarButton-documentProperties.svg);
+  mask-image: url(../pdfjs/web/images/secondaryToolbarButton-documentProperties.svg);
+}
+
+/*
+ * "Save As" button: application-owned, not part of the native viewer DOM.
+ * Uses an app-owned folder-with-outward-arrow icon (static/app/icons) to
+ * distinguish it from the native Save (downloadButton) folder icon.
+ */
+#saveAsButton::before {
+  -webkit-mask-image: url(icons/toolbarButton-saveAs.svg);
+  mask-image: url(icons/toolbarButton-saveAs.svg);
+}
+
+#quickTools {
+  gap: 2px;
+  align-items: center;
+}
+
+#secondaryToolbarToggle {
+  display: none;
+}

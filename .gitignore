@@ -1,0 +1,56 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+*.egg-info/
+build/
+dist/
+*.spec
+.env
+.env.*
+!.env.example
+
+# Tool caches
+.cache/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+
+# Runtime data
+logs/
+*.log
+static/.preview/
+config/settings.json
+
+# Third-party: PDF.js distribution (vendored, not our source; keep locally to run)
+static/pdfjs/
+
+# OS files
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Editor / IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*.bak
+*.tmp
+
+# AI coding assistant rules / config
+.trae/
+.cursor/
+.cursorrules
+.windsurfrules
+.clinerules/
+.aider*
+.continue/
+CLAUDE.md
+AGENTS.md
+.github/copilot-instructions.md

@@ -1,0 +1,24 @@
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+exclude = [".venv", "static", "assets"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "C4"]
+
+[tool.mypy]
+python_version = "3.10"
+ignore_missing_imports = true
+files = [
+    "main.py",
+    "file_manager.py",
+    "config_store.py",
+    "log_setup.py",
+    "scheme_handler.py",
+    "web_bridge.py",
+    "pdf_print.py",
+    "tools",
+    "job_runner.py",
+    "layout",
+]
+warn_unused_ignores = true
