@@ -167,19 +167,25 @@ class PreviewStore:
         except OSError:
             logger.warning("预览目录清理失败：%s", self._dir)
 
+    def new_target(self) -> Path:
+        self._dir.mkdir(parents=True, exist_ok=True)
+        return self._dir / f"{uuid.uuid4().hex}.pdf"
+
+    def target_for(self, name: str) -> Path:
+        self._dir.mkdir(parents=True, exist_ok=True)
+        return self._dir / Path(name).name
+
     def stage(self, source: str | os.PathLike[str]) -> tuple[str, str] | None:
         resolved = normalize_file_path(source)
         if resolved is None or resolved.suffix.lower() != ".pdf":
             return None
-        self._dir.mkdir(parents=True, exist_ok=True)
-        name = f"{uuid.uuid4().hex}.pdf"
-        dest = self._dir / name
+        dest = self.new_target()
         try:
             shutil.copyfile(resolved, dest)
         except OSError:
             logger.exception("预览副本创建失败：%s", resolved)
             return None
-        return name, PREVIEW_URL_PREFIX + name
+        return dest.name, PREVIEW_URL_PREFIX + dest.name
 
     def remove(self, name: str) -> None:
         target = (self._dir / name).resolve()

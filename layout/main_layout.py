@@ -89,6 +89,12 @@ class MainLayout(QWidget):
             return True
         return False
 
+    def reload_pdf_view(self, view: QtWebView) -> None:
+        relative_url = self._pdf_documents.get(view)
+        if relative_url is None:
+            return
+        self._apply_pdf_locale(view, relative_url, pdfjs_locale())
+
     def refresh_recent_files(self) -> None:
         self.menubar.refresh_recent_files()
 

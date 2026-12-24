@@ -19,6 +19,7 @@ from file_manager import (
     PREVIEW_DIR_NAME,
     HistoryStore,
     PreviewStore,
+    is_pdf_file,
     normalize_file_path,
     save_pdf_bytes,
 )
@@ -36,12 +37,23 @@ from layout.constants import (
     SPLIT_PAGE,
     STATIC_DIR,
 )
+from layout.dialogs import ask_password
 from layout.lang import messages_for, set_language, tr
 from layout.main_layout import MainLayout
 from layout.qt_web_view import QtWebView
 from log_setup import setup_logging, shutdown_logging
 from pdf_print import print_pdf, resolve_print_source
 from scheme_handler import SCHEME_NAME, StaticSchemeHandler, register_scheme
+from tools.crypto_service import (
+    CryptoError,
+    PasswordIncorrectError,
+    decrypt_to_file,
+    encrypt_in_place,
+    probe_encryption,
+    reencrypt_bytes,
+    remove_password_in_place,
+    verify_password,
+)
 from tools.delete_service import delete_pages
 from tools.merge_service import MergeError, merge_pdfs
 from tools.split_service import (
@@ -71,6 +83,7 @@ class MainWindow(QMainWindow):
         self._tab_previews: dict[int, str] = {}
         self._tab_sources: dict[int, str] = {}
         self._pending_saves: dict[str, int] = {}
+        self._pending_save_cipher: dict[str, str | None] = {}
         self._pending_save_as: dict[str, int] = {}
         self._sender_view: QtWebView | None = None
         self._last_pick_dir: str = str(self._config.get("last_pick_dir", "") or "")
@@ -109,6 +122,8 @@ class MainWindow(QMainWindow):
             "merge": self.open_merge_tab,
             "split": self.open_split_tab,
             "delete": self.open_delete_tab,
+            "remove_password": self.remove_password_current,
+            "encrypt": self.encrypt_current,
             "welcome": self.show_home,
             "about": self.show_about,
         }
@@ -152,11 +167,49 @@ class MainWindow(QMainWindow):
         if answer != QMessageBox.StandardButton.Yes:
             logger.info("用户取消覆盖保存：%s", source)
             return
+        self._begin_save(view, Path(source))
+
+    def _begin_save(self, view: QtWebView, source: Path) -> None:
+        try:
+            encrypted = probe_encryption(source)
+        except CryptoError as exc:
+            logger.warning("保存前加密检测失败：%s", exc)
+            QMessageBox.critical(self, tr("dialog.error_title"), str(exc))
+            return
+        password: str | None = None
+        if encrypted:
+            password = self._prompt_save_password(source)
+            if password is None:
+                self.main_layout.status_bar.set_message(tr("status.save_cancelled"))
+                logger.info("用户取消加密保存：%s", source)
+                return
         request_id = f"save-{id(view)}-{len(self._pending_saves)}"
         self._pending_saves[request_id] = id(view)
+        self._pending_save_cipher[request_id] = password
         self.main_layout.status_bar.set_message(tr("status.saving"))
         self.main_layout.save_pdf(view, request_id)
-        logger.info("已请求保存 PDF：%s", source)
+        logger.info("已请求保存 PDF：%s（加密=%s）", source, password is not None)
+
+    def _prompt_save_password(self, source: Path) -> str | None:
+        incorrect = False
+        while True:
+            password = ask_password(
+                self,
+                source.name,
+                incorrect=incorrect,
+                prompt_key="dialog.password.save_encrypted",
+            )
+            if password is None:
+                return None
+            try:
+                if verify_password(source, password):
+                    return password
+            except CryptoError as exc:
+                logger.warning("保存密码校验失败：%s", exc)
+                QMessageBox.critical(self, tr("dialog.error_title"), str(exc))
+                return None
+            incorrect = True
+            logger.warning("保存密码错误：%s", source)
 
     def _save_result_action(self, request_id: str, encoded: str) -> Callable[[], None]:
         def action() -> None:
@@ -167,6 +220,7 @@ class MainWindow(QMainWindow):
     def _save_failed_action(self, request_id: str, reason: str) -> Callable[[], None]:
         def action() -> None:
             self._pending_saves.pop(request_id, None)
+            self._pending_save_cipher.pop(request_id, None)
             self.main_layout.status_bar.set_message(tr("status.save_failed", reason=reason))
             logger.warning("PDF 保存失败（%s）：%s", request_id, reason)
 
@@ -185,8 +239,20 @@ class MainWindow(QMainWindow):
         except (binascii.Error, ValueError):
             self.main_layout.status_bar.set_message(tr("status.save_failed", reason="bad-payload"))
             return
+        password = self._pending_save_cipher.pop(request_id, None)
         try:
+            if password is not None:
+                data = reencrypt_bytes(data, password)
             save_pdf_bytes(Path(source), data)
+        except CryptoError as exc:
+            logger.warning("PDF 重新加密失败：%s", source)
+            self.main_layout.status_bar.set_message(tr("status.save_failed", reason=exc))
+            QMessageBox.critical(
+                self,
+                tr("dialog.error_title"),
+                tr("dialog.save.failed_message", path=source, error=exc),
+            )
+            return
         except OSError as exc:
             logger.exception("PDF 保存失败：%s", source)
             self.main_layout.status_bar.set_message(tr("status.save_failed", reason=exc))
@@ -197,7 +263,7 @@ class MainWindow(QMainWindow):
             )
             return
         self.main_layout.status_bar.set_message(tr("status.saved", path=source))
-        logger.info("PDF 已保存到源文件：%s", source)
+        logger.info("PDF 已保存到源文件：%s（加密=%s）", source, password is not None)
 
     def start(self) -> None:
         self.resize(1100, 720)
@@ -745,20 +811,228 @@ class MainWindow(QMainWindow):
         return None
 
     def _open_pdf_path(self, raw_path: str) -> None:
-        staged = self._preview.stage(raw_path)
-        if staged is None:
+        resolved = normalize_file_path(raw_path)
+        if resolved is None or not is_pdf_file(resolved):
             self.main_layout.status_bar.set_message(tr("status.open_failed", path=raw_path))
             logger.warning("打开 PDF 失败：%s", raw_path)
             return
+        if self._open_encrypted_pdf(resolved):
+            return
+        staged = self._preview.stage(resolved)
+        if staged is None:
+            self.main_layout.status_bar.set_message(tr("status.open_failed", path=raw_path))
+            logger.warning("PDF 预览副本创建失败：%s", resolved)
+            return
         name, relative_url = staged
-        title = Path(raw_path).name or tr("tab.default_pdf_title")
+        title = resolved.name or tr("tab.default_pdf_title")
         view = self.main_layout.open_pdf_tab(title, relative_url)
         self._tab_previews[id(view)] = name
-        self._tab_sources[id(view)] = raw_path
-        if self._history.record(raw_path):
-            self._refresh_history()
+        self._tab_sources[id(view)] = str(resolved)
         self.main_layout.status_bar.set_message(tr("status.opened", title=title))
-        logger.info("已打开 PDF：%s", raw_path)
+        logger.info("已打开 PDF：%s", resolved)
+        if self._history.record(str(resolved)):
+            self._refresh_history()
+
+    def _open_encrypted_pdf(self, source: Path) -> bool:
+        try:
+            encrypted = probe_encryption(source)
+        except CryptoError as exc:
+            logger.warning("加密检测失败：%s", exc)
+            return False
+        if not encrypted:
+            return False
+        self._request_password(source, incorrect=False)
+        return True
+
+    def _request_password(self, source: Path, incorrect: bool) -> None:
+        password = ask_password(self, source.name, incorrect=incorrect)
+        if password is None:
+            self.main_layout.status_bar.set_message(tr("status.idle"))
+            logger.info("用户取消输入密码：%s", source)
+            return
+        if self._jobs.is_busy():
+            self.main_layout.status_bar.set_message(tr("status.busy"))
+            return
+        self.main_layout.status_bar.set_message(tr("status.decrypting"))
+
+        def work(_progress: ProgressFn) -> Path:
+            staged = self._preview.new_target()
+            return decrypt_to_file(source, staged, password)
+
+        def on_done(decrypted: Path) -> None:
+            self._load_pdf_preview(decrypted, source)
+            if self._history.record(str(source)):
+                self._refresh_history()
+
+        def on_error(exc: Exception) -> None:
+            if isinstance(exc, PasswordIncorrectError):
+                logger.warning("PDF 密码错误：%s", source)
+                self.main_layout.status_bar.set_message(tr("status.idle"))
+                self._request_password(source, incorrect=True)
+                return
+            logger.warning("PDF 解密失败：%s", exc)
+            QMessageBox.critical(self, tr("dialog.error_title"), str(exc))
+            self.main_layout.status_bar.set_message(tr("status.idle"))
+
+        self._jobs.start(work, on_done=on_done, on_error=on_error, label="decrypt")
+
+    def _current_pdf_source(self) -> tuple[object, Path] | None:
+        view = self.main_layout.current_pdf_view()
+        if view is None:
+            self.main_layout.status_bar.set_message(tr("dialog.file_menu.no_pdf"))
+            logger.debug("操作被忽略：当前标签不是 PDF")
+            return None
+        raw = self._tab_sources.get(id(view))
+        if not raw:
+            self.main_layout.status_bar.set_message(tr("dialog.file_menu.no_pdf"))
+            return None
+        return view, Path(raw)
+
+    def remove_password_current(self) -> None:
+        target = self._current_pdf_source()
+        if target is None:
+            return
+        view, source = target
+        try:
+            encrypted = probe_encryption(source)
+        except CryptoError as exc:
+            QMessageBox.critical(self, tr("dialog.error_title"), str(exc))
+            return
+        if not encrypted:
+            QMessageBox.information(
+                self,
+                tr("dialog.remove_password.title"),
+                tr("dialog.remove_password.not_encrypted"),
+            )
+            return
+        incorrect = False
+        password: str | None = None
+        while True:
+            password = ask_password(
+                self,
+                source.name,
+                incorrect=incorrect,
+                prompt_key="dialog.password.remove",
+            )
+            if password is None:
+                self.main_layout.status_bar.set_message(tr("status.idle"))
+                logger.info("用户取消清除密码：%s", source)
+                return
+            try:
+                if verify_password(source, password):
+                    break
+            except CryptoError as exc:
+                QMessageBox.critical(self, tr("dialog.error_title"), str(exc))
+                return
+            incorrect = True
+        self._run_crypto_job(
+            view,
+            source,
+            password,
+            mode="remove",
+            label="remove-password",
+            done_key="dialog.remove_password.done",
+            fail_key="status.remove_password_failed",
+        )
+
+    def encrypt_current(self) -> None:
+        target = self._current_pdf_source()
+        if target is None:
+            return
+        view, source = target
+        try:
+            encrypted = probe_encryption(source)
+        except CryptoError as exc:
+            QMessageBox.critical(self, tr("dialog.error_title"), str(exc))
+            return
+        if encrypted:
+            QMessageBox.information(
+                self,
+                tr("dialog.encrypt.title"),
+                tr("dialog.encrypt.already_encrypted"),
+            )
+            return
+        password = ask_password(
+            self,
+            source.name,
+            prompt_key="dialog.password.set",
+            confirm=True,
+        )
+        if password is None:
+            self.main_layout.status_bar.set_message(tr("status.idle"))
+            logger.info("用户取消加密：%s", source)
+            return
+        self._run_crypto_job(
+            view,
+            source,
+            password,
+            mode="encrypt",
+            label="encrypt",
+            done_key="dialog.encrypt.done",
+            fail_key="status.encrypt_failed",
+        )
+
+    def _run_crypto_job(
+        self,
+        view: object,
+        source: Path,
+        password: str,
+        *,
+        mode: str,
+        label: str,
+        done_key: str,
+        fail_key: str,
+    ) -> None:
+        if self._jobs.is_busy():
+            self.main_layout.status_bar.set_message(tr("status.busy"))
+            return
+        self.main_layout.status_bar.set_message(tr("status.saving"))
+        preview_name = self._tab_previews.get(id(view))
+        title = (
+            tr("dialog.encrypt.title") if mode == "encrypt" else tr("dialog.remove_password.title")
+        )
+
+        def work(_progress: ProgressFn) -> Path:
+            if mode == "encrypt":
+                encrypt_in_place(source, password)
+            else:
+                remove_password_in_place(source, password)
+            if preview_name:
+                dest = self._preview.target_for(preview_name)
+                decrypt_to_file(source, dest, password)
+                return dest
+            return source
+
+        def on_done(result: Path) -> None:
+            if preview_name and view is not None:
+                reload_view = getattr(self.main_layout, "reload_pdf_view", None)
+                if callable(reload_view):
+                    reload_view(view)
+            self.main_layout.status_bar.set_message(tr(done_key, path=source))
+            QMessageBox.information(self, title, tr(done_key, path=source))
+            logger.info("%s 完成：%s", title, source)
+
+        def on_error(exc: Exception) -> None:
+            logger.warning("%s 失败：%s", title, exc)
+            self.main_layout.status_bar.set_message(tr(fail_key, reason=str(exc)))
+            QMessageBox.critical(self, tr("dialog.error_title"), str(exc))
+
+        self._jobs.start(work, on_done=on_done, on_error=on_error, label=label)
+
+    def _load_pdf_preview(
+        self, preview_path: Path | str, source_path: Path | str | None = None
+    ) -> None:
+        resolved_preview = normalize_file_path(preview_path)
+        if resolved_preview is None:
+            return
+        resolved_source = source_path if source_path is not None else resolved_preview
+        relative_url = self._preview.relative_url(resolved_preview.name)
+        title = Path(resolved_source).name or tr("tab.default_pdf_title")
+        view = self.main_layout.open_pdf_tab(title, relative_url)
+        self._tab_previews[id(view)] = resolved_preview.name
+        self._tab_sources[id(view)] = str(resolved_source)
+        self.main_layout.status_bar.set_message(tr("status.opened", title=title))
+        logger.info("已打开 PDF：%s", resolved_source)
 
     def close_current_tab(self) -> None:
         self.main_layout.tab_bar.close_current_tab()
@@ -834,6 +1108,7 @@ class MainWindow(QMainWindow):
                 if isinstance(request_id, str) and isinstance(reason, str):
                     self._pending_saves.pop(request_id, None)
                     self._pending_save_as.pop(request_id, None)
+                    self._pending_save_cipher.pop(request_id, None)
                     self.main_layout.status_bar.set_message(tr("status.save_failed", reason=reason))
                     logger.warning("PDF 保存失败（%s）：%s", request_id, reason)
                     return

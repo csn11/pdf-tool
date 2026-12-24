@@ -118,6 +118,9 @@ class MenuBar(QMenuBar):
         self._make_action(tools_menu, tr("menu.tools.merge"), "merge")
         self._make_action(tools_menu, tr("menu.tools.split"), "split")
         self._make_action(tools_menu, tr("menu.tools.delete"), "delete")
+        tools_menu.addSeparator()
+        self._make_action(tools_menu, tr("menu.tools.encrypt"), "encrypt")
+        self._make_action(tools_menu, tr("menu.tools.remove_password"), "remove_password")
 
     def _build_help(self) -> None:
         help_menu = self.addMenu(tr("menu.help"))

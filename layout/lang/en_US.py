@@ -24,6 +24,8 @@ MESSAGES: dict[str, str] = {
     "menu.tools.merge": "Merge Files",
     "menu.tools.split": "Split File",
     "menu.tools.delete": "Delete PDF Pages",
+    "menu.tools.remove_password": "Remove Password",
+    "menu.tools.encrypt": "Encrypt File",
     "menu.help": "Help",
     "menu.help.welcome": "Welcome",
     "menu.help.about": "About",
@@ -38,6 +40,7 @@ MESSAGES: dict[str, str] = {
     "status.open_cancelled": "Ready",
     "status.open_failed": "Unable to open the file: {path}",
     "status.opened": "Opened: {title}",
+    "status.decrypting": "Decrypting PDF…",
     "status.doc_loaded": "Loaded {count} pages",
     "status.pdf_open_failed": "Failed to open PDF: {reason}",
     "status.ipc_invalid": "Received invalid IPC message",
@@ -120,8 +123,17 @@ MESSAGES: dict[str, str] = {
     "dialog.password.title": "Enter Password",
     "dialog.password.encrypted": "Document is encrypted: {filename}",
     "dialog.password.prompt": "Enter the open password:",
+    "dialog.password.incorrect": "Incorrect password, please try again:",
+    "dialog.password.save_encrypted": (
+        "The file is encrypted, enter its password to keep it encrypted:"
+    ),
     "dialog.password.cancel": "Cancel",
     "dialog.password.confirm": "OK",
+    "dialog.password.confirm_input": "Re-enter password:",
+    "dialog.password.empty": "Password cannot be empty",
+    "dialog.password.mismatch": "Passwords do not match",
+    "dialog.password.set": "Set a new password:",
+    "dialog.password.remove": "Enter the current password to remove encryption:",
     "dialog.open_file.title": "Open PDF File",
     "dialog.open_file.pdf_filter": "PDF Files",
     "dialog.open_file.all_filter": "All Files",
@@ -129,6 +141,17 @@ MESSAGES: dict[str, str] = {
     "dialog.save.confirm": "This will overwrite the current file:\n{path}\n\nContinue?",
     "dialog.save.failed_message": "Unable to save to {path}:\n{error}",
     "dialog.about.title": "About {name}",
+    "dialog.file_menu.no_pdf": "The current tab is not a PDF file",
+    "dialog.encrypt.title": "Encrypt File",
+    "dialog.encrypt.done": "Password set for {path}",
+    "dialog.encrypt.already_encrypted": "This document is already encrypted",
+    "dialog.remove_password.title": "Remove Password",
+    "dialog.remove_password.done": "Password removed from {path}",
+    "dialog.remove_password.not_encrypted": (
+        "This document is not encrypted, no password to remove"
+    ),
+    "status.encrypt_failed": "Encryption failed: {reason}",
+    "status.remove_password_failed": "Removing password failed: {reason}",
     "dialog.about.text": (
         "{name}\nVersion: {version}\n\n{copyright}\nLicense: {license}"
         "\n\nPowered by Chromium {chromium}"
