@@ -1,0 +1,919 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>PDF Tool - Add Watermark Overlay</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        height: 100%;
+        font-family: "Microsoft YaHei UI", "Segoe UI", sans-serif;
+        color: #1f1f1f;
+        background: #f5f5f5;
+      }
+      body {
+        display: flex;
+        align-items: stretch;
+        justify-content: center;
+        padding: 10px;
+        box-sizing: border-box;
+      }
+      #wm-card {
+        display: flex;
+        flex-direction: column;
+        width: 100%;
+        max-width: 860px;
+        height: 100%;
+        max-height: 100%;
+        background: #ffffff;
+        border: 1px solid #e0e0e0;
+        border-radius: 8px;
+        box-shadow: 0 2px 10px rgba(0, 0, 0, 0.06);
+        overflow: hidden;
+      }
+      #wm-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        padding: 12px 18px;
+        border-bottom: 1px solid #eeeeee;
+        background: #fafafa;
+      }
+      #wm-back-button {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 6px 12px;
+        font-size: 13px;
+        font-family: inherit;
+        color: #333333;
+        background: #ffffff;
+        border: 1px solid #cccccc;
+        border-radius: 4px;
+        cursor: pointer;
+      }
+      #wm-back-button:hover {
+        background: #f0f0f0;
+      }
+      #wm-title {
+        flex: 1;
+        font-size: 13px;
+        font-weight: 600;
+        color: #5f5f5f;
+        user-select: none;
+      }
+      #wm-body {
+        flex: 1;
+        overflow: auto;
+        padding: 18px;
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+      }
+      #wm-file-info {
+        font-size: 13px;
+        color: #333333;
+        word-break: break-all;
+      }
+      #wm-file-info.empty {
+        color: #999999;
+      }
+      #wm-file-name {
+        font-weight: 600;
+        margin-right: 8px;
+      }
+      #wm-file-pages,
+      #wm-file-size {
+        color: #666666;
+        margin-right: 8px;
+      }
+      .wm-section {
+        border: 1px solid #eeeeee;
+        border-radius: 6px;
+        padding: 12px 14px;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        background: #fcfcfc;
+      }
+      .wm-row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 13px;
+        flex-wrap: wrap;
+      }
+      .wm-row > label,
+      .wm-row > span {
+        min-width: 64px;
+        color: #333333;
+      }
+      .wm-mode-group {
+        display: inline-flex;
+        gap: 6px;
+      }
+      .wm-mode-btn {
+        padding: 6px 18px;
+        font-size: 13px;
+        font-family: inherit;
+        border: 1px solid #cccccc;
+        background: #ffffff;
+        color: #333333;
+        border-radius: 4px;
+        cursor: pointer;
+      }
+      .wm-mode-btn.active {
+        background: #1f6feb;
+        border-color: #1f6feb;
+        color: #ffffff;
+      }
+      input[type="text"],
+      input[type="number"],
+      select {
+        padding: 4px 6px;
+        font-size: 13px;
+        font-family: inherit;
+        border: 1px solid #cccccc;
+        border-radius: 4px;
+        background: #ffffff;
+      }
+      #wm-text {
+        flex: 1 1 160px;
+        min-width: 130px;
+      }
+      .wm-font-row {
+        gap: 6px;
+      }
+      .wm-font-select {
+        flex: 0 1 132px;
+        min-width: 96px;
+      }
+      .wm-icon-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 30px;
+        height: 30px;
+        padding: 0;
+        color: #555555;
+        background: #ffffff;
+        border: 1px solid #cccccc;
+        border-radius: 4px;
+        cursor: pointer;
+        transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+      }
+      .wm-icon-btn:hover {
+        background: #f0f0f0;
+        border-color: #b0b0b0;
+        color: #1f6feb;
+      }
+      .wm-icon-btn:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+      }
+      .wm-icon-btn:disabled:hover {
+        background: #ffffff;
+        border-color: #cccccc;
+        color: #555555;
+      }
+      .wm-size-select {
+        flex: 0 0 auto;
+        width: 62px;
+        padding: 5px 4px;
+      }
+      .wm-preview-hint {
+        font-size: 12px;
+        color: #1f6feb;
+      }
+
+
+      .wm-toggle-group {
+        display: inline-flex;
+        gap: 4px;
+      }
+      .wm-toggle {
+        display: inline-flex;
+        cursor: pointer;
+      }
+      .wm-toggle input {
+        display: none;
+      }
+      .wm-toggle-icon {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 30px;
+        height: 30px;
+        font-size: 14px;
+        font-family: "Times New Roman", serif;
+        color: #555555;
+        background: #ffffff;
+        border: 1px solid #cccccc;
+        border-radius: 4px;
+        user-select: none;
+        transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+      }
+      .wm-toggle input:checked + .wm-toggle-icon {
+        color: #ffffff;
+        background: #1f6feb;
+        border-color: #1f6feb;
+      }
+      .wm-ti-bold {
+        font-weight: 700;
+      }
+      .wm-ti-italic {
+        font-style: italic;
+        font-weight: 600;
+      }
+      .wm-ti-underline {
+        text-decoration: underline;
+        font-weight: 600;
+      }
+      .wm-toggle input:disabled + .wm-toggle-icon {
+        opacity: 0.5;
+        cursor: not-allowed;
+      }
+      #wm-color {
+        width: 34px;
+        height: 30px;
+        padding: 2px;
+        border: 1px solid #cccccc;
+        border-radius: 4px;
+        background: #ffffff;
+        cursor: pointer;
+      }
+      #wm-image-name {
+        flex: 1;
+        min-width: 200px;
+        color: #666666;
+        word-break: break-all;
+        font-size: 12px;
+      }
+      .wm-btn {
+        padding: 5px 12px;
+        font-size: 12px;
+        font-family: inherit;
+        border: 1px solid #cccccc;
+        background: #ffffff;
+        color: #333333;
+        border-radius: 4px;
+        cursor: pointer;
+      }
+      .wm-btn:hover {
+        background: #f0f0f0;
+      }
+      #wm-image-section.hidden,
+      #wm-text-section.hidden,
+      .hidden {
+        display: none;
+      }
+      #wm-footer {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        padding: 12px 18px;
+        border-top: 1px solid #eeeeee;
+        background: #fafafa;
+      }
+      #wm-progress {
+        display: none;
+        height: 4px;
+        background: #e0e0e0;
+        border-radius: 2px;
+        overflow: hidden;
+      }
+      #wm-progress.active {
+        display: block;
+      }
+      #wm-progress-bar {
+        height: 100%;
+        width: 0%;
+        background: #1f6feb;
+        transition: width 0.2s ease;
+      }
+      #wm-footer-row {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      #wm-status {
+        flex: 1;
+        font-size: 12px;
+        color: #666666;
+        word-break: break-all;
+      }
+      #wm-clear-button,
+      #wm-run-button {
+        padding: 7px 16px;
+        font-size: 13px;
+        font-family: inherit;
+        border-radius: 4px;
+        cursor: pointer;
+      }
+      #wm-clear-button {
+        color: #333333;
+        background: #ffffff;
+        border: 1px solid #cccccc;
+      }
+      #wm-clear-button:hover {
+        background: #f0f0f0;
+      }
+      #wm-run-button {
+        color: #ffffff;
+        background: #1f6feb;
+        border: none;
+      }
+      #wm-run-button:hover {
+        background: #1a5fcc;
+      }
+      #wm-run-button:disabled {
+        background: #a9c3ee;
+        cursor: not-allowed;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="wm-card">
+      <div id="wm-header">
+        <span id="wm-title" data-i18n="watermark.title">增加水印</span>
+      </div>
+      <div id="wm-body">
+        <div id="wm-file-info" class="empty">
+          <span id="wm-file-name" data-i18n="watermark.no_file">尚未选择文件</span>
+          <span id="wm-file-pages"></span>
+          <span id="wm-file-size"></span>
+        </div>
+
+        <div class="wm-section">
+          <div class="wm-row">
+            <span data-i18n="watermark.mode_label">水印类型</span>
+            <div class="wm-mode-group">
+              <button id="wm-mode-text" class="wm-mode-btn active" type="button"
+                data-i18n="watermark.mode_text">文本</button>
+              <button id="wm-mode-image" class="wm-mode-btn" type="button"
+                data-i18n="watermark.mode_image">图片</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="wm-text-section" class="wm-section">
+          <div class="wm-row wm-font-row">
+            <span data-i18n="watermark.text_label">水印文本</span>
+            <input id="wm-text" type="text" maxlength="100"
+              data-i18n-placeholder="watermark.text_placeholder" />
+            <select id="wm-font-select" class="wm-font-select">
+              <option value="" data-i18n="watermark.font_loading">正在加载系统字体…</option>
+            </select>
+            <button id="wm-font-pick" class="wm-icon-btn" type="button"
+              data-i18n-title="watermark.font_browse">
+              <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">
+                <circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2" />
+                <line x1="15.5" y1="15.5" x2="21" y2="21" stroke="currentColor" stroke-width="2" />
+              </svg>
+            </button>
+            <select id="wm-font-size" class="wm-size-select" data-i18n-title="watermark.size_label">
+              <option value="8">8</option>
+              <option value="9">9</option>
+              <option value="10">10</option>
+              <option value="11">11</option>
+              <option value="12">12</option>
+              <option value="14">14</option>
+              <option value="16">16</option>
+              <option value="18">18</option>
+              <option value="20">20</option>
+              <option value="22">22</option>
+              <option value="24">24</option>
+              <option value="28">28</option>
+              <option value="36" selected>36</option>
+              <option value="48">48</option>
+              <option value="72">72</option>
+            </select>
+            <input id="wm-color" type="color" value="#808080" data-i18n-title="watermark.color_label" />
+            <div class="wm-toggle-group">
+              <label class="wm-toggle" data-i18n-title="watermark.bold">
+                <input id="wm-bold" type="checkbox" />
+                <span class="wm-toggle-icon wm-ti-bold">B</span>
+              </label>
+              <label class="wm-toggle" data-i18n-title="watermark.italic">
+                <input id="wm-italic" type="checkbox" />
+                <span class="wm-toggle-icon wm-ti-italic">I</span>
+              </label>
+              <label class="wm-toggle" data-i18n-title="watermark.underline">
+                <input id="wm-underline" type="checkbox" />
+                <span class="wm-toggle-icon wm-ti-underline">U</span>
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <div id="wm-image-section" class="wm-section hidden">
+          <div class="wm-row">
+            <span data-i18n="watermark.image_label">水印图片</span>
+            <span id="wm-image-name" data-i18n="watermark.image_none">尚未选择图片</span>
+            <button id="wm-image-pick" class="wm-btn" type="button"
+              data-i18n="watermark.image_pick">选择图片</button>
+          </div>
+        </div>
+
+        <div class="wm-section">
+          <div class="wm-row">
+            <span data-i18n="watermark.position_label">位置</span>
+            <select id="wm-position">
+              <option value="top_left" data-i18n="watermark.pos_top_left">左上</option>
+              <option value="top_center" data-i18n="watermark.pos_top_center">中上</option>
+              <option value="top_right" data-i18n="watermark.pos_top_right">右上</option>
+              <option value="mid_left" data-i18n="watermark.pos_mid_left">左中</option>
+              <option value="mid_center" data-i18n="watermark.pos_mid_center" selected>中中</option>
+              <option value="mid_right" data-i18n="watermark.pos_mid_right">右中</option>
+              <option value="bottom_left" data-i18n="watermark.pos_bottom_left">左下</option>
+              <option value="bottom_center" data-i18n="watermark.pos_bottom_center">中下</option>
+              <option value="bottom_right" data-i18n="watermark.pos_bottom_right">右下</option>
+              <option value="tile" data-i18n="watermark.pos_tile">整个文档</option>
+            </select>
+          </div>
+          <div class="wm-row">
+            <span data-i18n="watermark.opacity_label">透明度</span>
+            <select id="wm-opacity">
+              <option value="1.0" data-i18n="watermark.opacity_1_0">不透明</option>
+              <option value="0.75" data-i18n="watermark.opacity_0_75">75%</option>
+              <option value="0.5" data-i18n="watermark.opacity_0_5" selected>50%</option>
+              <option value="0.25" data-i18n="watermark.opacity_0_25">25%</option>
+            </select>
+            <span data-i18n="watermark.rotation_label">旋转</span>
+            <select id="wm-rotation">
+              <option value="0" data-i18n="watermark.rotation_0">0°</option>
+              <option value="45" data-i18n="watermark.rotation_45">45°</option>
+              <option value="90" data-i18n="watermark.rotation_90">90°</option>
+              <option value="135" data-i18n="watermark.rotation_135">135°</option>
+              <option value="180" data-i18n="watermark.rotation_180">180°</option>
+              <option value="225" data-i18n="watermark.rotation_225">225°</option>
+              <option value="270" data-i18n="watermark.rotation_270">270°</option>
+              <option value="315" data-i18n="watermark.rotation_315">315°</option>
+              <option value="360" data-i18n="watermark.rotation_360">360°</option>
+            </select>
+            <span data-i18n="watermark.layer_label">图层</span>
+            <select id="wm-layer">
+              <option value="foreground" data-i18n="watermark.layer_foreground" selected>前景水印</option>
+              <option value="background" data-i18n="watermark.layer_background">背景水印</option>
+            </select>
+          </div>
+          <div class="wm-row">
+            <span data-i18n="watermark.ranges_label">页面范围</span>
+            <input id="wm-ranges" type="text" style="flex: 1; min-width: 260px"
+              data-i18n-placeholder="watermark.ranges_placeholder" />
+          </div>
+          <div class="wm-row hidden" id="wm-output-row">
+            <span data-i18n="watermark.output_label">输出方式</span>
+            <span id="wm-preview-hint" class="wm-preview-hint"
+              data-i18n="watermark.preview_hint">仅预览效果，不写入原文件</span>
+          </div>
+        </div>
+      </div>
+      <div id="wm-footer">
+        <div id="wm-progress">
+          <div id="wm-progress-bar"></div>
+        </div>
+        <div id="wm-footer-row">
+          <span id="wm-status"></span>
+          <button id="wm-back-button" type="button" data-i18n="watermark.back_button">
+            返回
+          </button>
+          <button id="wm-clear-button" type="button" data-i18n="watermark.clear_button">
+            清空
+          </button>
+          <button id="wm-run-button" type="button" disabled data-i18n="watermark.apply_button">
+            应用
+          </button>
+        </div>
+      </div>
+    </div>
+    <script>
+      (function () {
+        var backButton = document.getElementById("wm-back-button");
+        var clearButton = document.getElementById("wm-clear-button");
+        var runButton = document.getElementById("wm-run-button");
+        var statusEl = document.getElementById("wm-status");
+        var progressEl = document.getElementById("wm-progress");
+        var progressBar = document.getElementById("wm-progress-bar");
+        var fileInfo = document.getElementById("wm-file-info");
+        var fileNameEl = document.getElementById("wm-file-name");
+        var filePagesEl = document.getElementById("wm-file-pages");
+        var fileSizeEl = document.getElementById("wm-file-size");
+
+        var modeTextBtn = document.getElementById("wm-mode-text");
+        var modeImageBtn = document.getElementById("wm-mode-image");
+        var textSection = document.getElementById("wm-text-section");
+        var imageSection = document.getElementById("wm-image-section");
+
+        var textInput = document.getElementById("wm-text");
+        var fontSelect = document.getElementById("wm-font-select");
+        var fontPickBtn = document.getElementById("wm-font-pick");
+        var fontSizeInput = document.getElementById("wm-font-size");
+        var colorInput = document.getElementById("wm-color");
+        var boldInput = document.getElementById("wm-bold");
+        var italicInput = document.getElementById("wm-italic");
+        var underlineInput = document.getElementById("wm-underline");
+
+        var imageNameEl = document.getElementById("wm-image-name");
+        var imagePickBtn = document.getElementById("wm-image-pick");
+
+        var positionSelect = document.getElementById("wm-position");
+        var opacitySelect = document.getElementById("wm-opacity");
+        var rotationSelect = document.getElementById("wm-rotation");
+        var layerSelect = document.getElementById("wm-layer");
+        var rangesInput = document.getElementById("wm-ranges");
+
+        var i18n = {};
+        var current = null;
+        var currentImage = null;
+        var jobRunning = false;
+        var mode = "text";
+
+        function t(key, fallback) {
+          if (i18n && typeof i18n[key] === "string") {
+            return i18n[key];
+          }
+          return fallback || key;
+        }
+
+        function format(template, value) {
+          return String(template).replace("{n}", String(value));
+        }
+
+        function formatSize(bytes) {
+          var value = Number(bytes);
+          if (!isFinite(value) || value <= 0) {
+            return "";
+          }
+          if (value < 1024) {
+            return "1K";
+          }
+          if (value >= 1024 * 1024) {
+            return (value / (1024 * 1024)).toFixed(1) + " MB";
+          }
+          return (value / 1024).toFixed(1) + " KB";
+        }
+
+        function send(type, extra) {
+          var msg = { type: type };
+          if (extra) {
+            Object.keys(extra).forEach(function (key) {
+              msg[key] = extra[key];
+            });
+          }
+          var payload = JSON.stringify(msg);
+          if (
+            window.__bridge &&
+            typeof window.__bridge.handleOverlayIpc === "function"
+          ) {
+            window.__bridge.handleOverlayIpc(payload);
+            return;
+          }
+          if (window.__bridge && typeof window.__bridge.handleIpc === "function") {
+            window.__bridge.handleIpc(payload);
+          }
+        }
+
+        function setStatus(text) {
+          statusEl.textContent = text || "";
+        }
+
+        function updateRunState() {
+          runButton.disabled = !current || !!jobRunning;
+        }
+
+        function setProgress(value, total) {
+          progressEl.classList.add("active");
+          var ratio = total > 0 ? Math.min(1, Math.max(0, value / total)) : 0;
+          progressBar.style.width = String(Math.round(ratio * 100)) + "%";
+        }
+
+        function hideProgress() {
+          progressEl.classList.remove("active");
+          progressBar.style.width = "0%";
+        }
+
+        function setRunning(running) {
+          jobRunning = !!running;
+          clearButton.disabled = running;
+          fontPickBtn.disabled = running;
+          imagePickBtn.disabled = running;
+          var controls = [
+            textInput,
+            fontSizeInput,
+            colorInput,
+            boldInput,
+            italicInput,
+            underlineInput,
+            positionSelect,
+            opacitySelect,
+            rotationSelect,
+            layerSelect,
+            rangesInput,
+            modeTextBtn,
+            modeImageBtn,
+          ];
+          controls.forEach(function (el) {
+            el.disabled = running;
+          });
+          updateRunState();
+        }
+
+        function setMode(next) {
+          mode = next === "image" ? "image" : "text";
+          if (mode === "image") {
+            modeImageBtn.classList.add("active");
+            modeTextBtn.classList.remove("active");
+            imageSection.classList.remove("hidden");
+            textSection.classList.add("hidden");
+          } else {
+            modeTextBtn.classList.add("active");
+            modeImageBtn.classList.remove("active");
+            textSection.classList.remove("hidden");
+            imageSection.classList.add("hidden");
+          }
+        }
+
+
+        window.watermarkSetFile = function (info) {
+          if (!info || typeof info !== "object" || typeof info.path !== "string") {
+            current = null;
+            fileInfo.classList.add("empty");
+            fileNameEl.textContent = t("watermark.no_file", "尚未选择文件");
+            filePagesEl.textContent = "";
+            fileSizeEl.textContent = "";
+            updateRunState();
+            return;
+          }
+          current = {
+            path: info.path,
+            name: info.name || info.path,
+            pages: Number(info.pages) || 0,
+          };
+          fileInfo.classList.remove("empty");
+          fileNameEl.textContent = current.name;
+          filePagesEl.textContent = format(t("watermark.file_pages", "共 {n} 页"), current.pages);
+          fileSizeEl.textContent = format(
+            t("watermark.file_size", "{n}"),
+            formatSize(info.size_bytes)
+          );
+          updateRunState();
+        };
+
+
+        window.watermarkSetImage = function (info) {
+          if (!info || typeof info.path !== "string") {
+            currentImage = null;
+            imageNameEl.textContent = t("watermark.image_none", "尚未选择图片");
+            return;
+          }
+          currentImage = { path: info.path, name: info.name || info.path };
+          imageNameEl.textContent = currentImage.name;
+        };
+
+        window.watermarkSetFonts = function (info) {
+          var fonts = (info && info.fonts) || [];
+          var defaultValue = (info && info.default) || "";
+          while (fontSelect.options.length > 0) {
+            fontSelect.remove(0);
+          }
+          if (fonts.length === 0 && !defaultValue) {
+            var empty = document.createElement("option");
+            empty.value = "";
+            empty.textContent = t("watermark.font_none", "使用默认字体");
+            fontSelect.appendChild(empty);
+            return;
+          }
+          fonts.forEach(function (font) {
+            var option = document.createElement("option");
+            option.value = font.path;
+            option.textContent =
+              font.exists === false
+                ? (font.name || font.path) + t("watermark.font_absent_suffix", " (未安装)")
+                : font.name || font.path;
+            fontSelect.appendChild(option);
+          });
+          if (defaultValue) {
+            var matched = false;
+            for (var i = 0; i < fontSelect.options.length; i += 1) {
+              if (fontSelect.options[i].value.toLowerCase() === defaultValue.toLowerCase()) {
+                fontSelect.selectedIndex = i;
+                matched = true;
+                break;
+              }
+            }
+            if (!matched) {
+              var defOpt = document.createElement("option");
+              defOpt.value = defaultValue;
+              defOpt.textContent = t("watermark.font_default", "默认字体");
+              fontSelect.insertBefore(defOpt, fontSelect.firstChild);
+              fontSelect.selectedIndex = 0;
+            }
+          }
+        };
+
+        window.watermarkSetFont = function (info) {
+          if (!info || typeof info.path !== "string") {
+            return;
+          }
+          var existing = null;
+          for (var i = 0; i < fontSelect.options.length; i += 1) {
+            if (fontSelect.options[i].value === info.path) {
+              existing = i;
+              break;
+            }
+          }
+          if (existing === null) {
+            var option = document.createElement("option");
+            option.value = info.path;
+            option.textContent = info.name || info.path;
+            fontSelect.appendChild(option);
+            existing = fontSelect.options.length - 1;
+          }
+          fontSelect.selectedIndex = existing;
+        };
+
+        window.watermarkShowProgress = function (value, total) {
+          setRunning(true);
+          setProgress(value, total);
+          setStatus(t("watermark.status_working", "正在添加水印…"));
+        };
+
+        window.watermarkShowResult = function (result) {
+          if (!result || typeof result !== "object") {
+            return;
+          }
+          setRunning(false);
+          hideProgress();
+          if (result.ok) {
+            if (result.previewed) {
+              send("watermark-close");
+              return;
+            }
+            var doneTpl = t("watermark.status_done", "已添加水印，保存为：{n}");
+            setStatus(format(doneTpl, result.path || ""));
+          } else {
+            setStatus(t("watermark.status_failed", "添加水印失败：") + (result.error || ""));
+          }
+        };
+
+        window.applyI18n = function (messages) {
+          if (messages && typeof messages === "object") {
+            i18n = messages;
+          }
+          var nodes = document.querySelectorAll("[data-i18n]");
+          for (var i = 0; i < nodes.length; i += 1) {
+            var key = nodes[i].getAttribute("data-i18n");
+            if (i18n && typeof i18n[key] === "string") {
+              nodes[i].textContent = i18n[key];
+            }
+          }
+          var placeholders = document.querySelectorAll("[data-i18n-placeholder]");
+          for (var j = 0; j < placeholders.length; j += 1) {
+            var phKey = placeholders[j].getAttribute("data-i18n-placeholder");
+            if (i18n && typeof i18n[phKey] === "string") {
+              placeholders[j].setAttribute("placeholder", i18n[phKey]);
+            }
+          }
+          var titled = document.querySelectorAll("[data-i18n-title]");
+          for (var k = 0; k < titled.length; k += 1) {
+            var titleKey = titled[k].getAttribute("data-i18n-title");
+            if (i18n && typeof i18n[titleKey] === "string") {
+              titled[k].setAttribute("title", i18n[titleKey]);
+            }
+          }
+          if (current) {
+            window.watermarkSetFile(current);
+          }
+        };
+
+        function applyBootstrap(bootstrap) {
+          if (!bootstrap || typeof bootstrap !== "object") {
+            return;
+          }
+          if (bootstrap.i18n) {
+            window.applyI18n(bootstrap.i18n);
+          }
+          window.watermarkSetFonts({
+            fonts: bootstrap.fonts || [],
+            default: bootstrap.default || "",
+          });
+          if (bootstrap.file) {
+            window.watermarkSetFile(bootstrap.file);
+          }
+        }
+
+        backButton.addEventListener("click", function () {
+          if (jobRunning) {
+            return;
+          }
+          send("watermark-close");
+        });
+
+        modeTextBtn.addEventListener("click", function () {
+          setMode("text");
+        });
+
+        modeImageBtn.addEventListener("click", function () {
+          setMode("image");
+        });
+
+        fontPickBtn.addEventListener("click", function () {
+          send("watermark-pick-font");
+        });
+
+        imagePickBtn.addEventListener("click", function () {
+          send("watermark-pick-image");
+        });
+
+        clearButton.addEventListener("click", function () {
+          window.watermarkSetFile(null);
+          window.watermarkSetImage(null);
+          if (fontSelect.options.length > 0) {
+            fontSelect.selectedIndex = 0;
+          }
+          textInput.value = "";
+          rangesInput.value = "";
+          setStatus("");
+        });
+
+        runButton.addEventListener("click", function () {
+          if (!current) {
+            setStatus(t("watermark.status_no_file", "未获取到待加水印的 PDF，请重新打开该文件"));
+            return;
+          }
+          var params = {
+            path: current.path,
+            mode: mode,
+            position: positionSelect.value,
+            opacity: opacitySelect.value,
+            rotation: parseInt(rotationSelect.value, 10),
+            layer: layerSelect.value,
+            ranges: (rangesInput.value || "").trim(),
+            preview_mode: true,
+            overwrite: false,
+          };
+          if (mode === "image") {
+            if (!currentImage) {
+              setStatus(t("watermark.status_need_image", "请选择水印图片"));
+              return;
+            }
+            params.image = currentImage.path;
+          } else {
+            var text = (textInput.value || "").trim();
+            if (!text) {
+              setStatus(t("watermark.status_need_text", "请输入水印文本"));
+              return;
+            }
+            params.text = text;
+            params.font = fontSelect.value || "";
+            params.font_size = Number(fontSizeInput.value) || 36;
+            params.color = colorInput.value;
+            params.bold = boldInput.checked;
+            params.italic = italicInput.checked;
+            params.underline = underlineInput.checked;
+          }
+          setStatus(t("watermark.status_working", "正在添加水印…"));
+          setRunning(true);
+          setProgress(0, 1);
+          send("watermark-request", params);
+        });
+
+        function readBootstrapFromQuery() {
+          var params = new URLSearchParams(window.location.search);
+          var raw = params.get("data");
+          if (!raw) {
+            return null;
+          }
+          try {
+            var bootstrap = JSON.parse(raw);
+            return bootstrap && typeof bootstrap === "object" ? bootstrap : null;
+          } catch (err) {
+            return null;
+          }
+        }
+
+        var pendingBootstrap = readBootstrapFromQuery();
+        if (pendingBootstrap) {
+          applyBootstrap(pendingBootstrap);
+        }
+
+        window.__bridgeReady = function () {
+          var bootstrap = pendingBootstrap || readBootstrapFromQuery();
+          if (bootstrap) {
+            applyBootstrap(bootstrap);
+          }
+        };
+
+        setMode("text");
+        updateRunState();
+      })();
+    </script>
+    <script src="app/qwebchannel.js"></script>
+    <script src="app/qwebchannel_boot.js"></script>
+  </body>
+</html>

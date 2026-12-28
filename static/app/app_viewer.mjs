@@ -296,6 +296,19 @@ function announceReady(current) {
       post({ type: "save-as-request" });
     });
   }
+  // Application-owned "Add Watermark" button, placed right after the stamp
+  // (add image) button. It opens the same watermark tab as the menu item.
+  const watermarkButton = document.getElementById("watermarkButton");
+  if (watermarkButton && !watermarkButton.dataset.bound) {
+    watermarkButton.dataset.bound = "1";
+    const locale = window.__PDFJS_LOCALE_BOOT__ || navigator.language || "";
+    const watermarkLabel = locale.toLowerCase().startsWith("zh") ? "添加水印" : "Add Watermark";
+    watermarkButton.title = watermarkLabel;
+    watermarkButton.setAttribute("aria-label", watermarkLabel);
+    watermarkButton.addEventListener("click", () => {
+      post({ type: "watermark" });
+    });
+  }
   // The native "Open File" button dispatches the viewer's "openfile" event,
   // which reloads the document inside the current tab. The desktop app
   // instead opens every document in its own tab. Intercept the click in the

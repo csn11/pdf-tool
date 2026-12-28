@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 from pypdf import PdfReader, PdfWriter
 
+from tools.common import EncryptedPdfError
 from tools.split_service import (
     SplitError,
     build_jobs,
@@ -24,10 +25,39 @@ def _make_pdf(path: Path, pages: int) -> None:
         writer.write(handle)
 
 
+def _make_encrypted_pdf(path: Path, pages: int, password: str) -> None:
+    writer = PdfWriter()
+    for _ in range(pages):
+        writer.add_blank_page(width=200, height=200)
+    writer.encrypt(password)
+    with path.open("wb") as handle:
+        writer.write(handle)
+
+
 def test_probe_page_count(tmp_path: Path) -> None:
     source = tmp_path / "doc.pdf"
     _make_pdf(source, 4)
     assert probe_page_count(source) == 4
+
+
+def test_probe_page_count_encrypted_with_password(tmp_path: Path) -> None:
+    source = tmp_path / "locked.pdf"
+    _make_encrypted_pdf(source, 3, "abc123")
+    assert probe_page_count(source, "abc123") == 3
+
+
+def test_probe_page_count_encrypted_without_password(tmp_path: Path) -> None:
+    source = tmp_path / "locked.pdf"
+    _make_encrypted_pdf(source, 3, "abc123")
+    with pytest.raises(EncryptedPdfError):
+        probe_page_count(source)
+
+
+def test_probe_page_count_encrypted_with_wrong_password(tmp_path: Path) -> None:
+    source = tmp_path / "locked.pdf"
+    _make_encrypted_pdf(source, 3, "abc123")
+    with pytest.raises(EncryptedPdfError):
+        probe_page_count(source, "wrong")
 
 
 def test_probe_rejects_non_pdf(tmp_path: Path) -> None:

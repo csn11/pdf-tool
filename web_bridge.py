@@ -27,14 +27,28 @@ class WebBridge(QObject):
         self,
         dispatcher: Callable[[str], None],
         parent: QObject | None = None,
+        overlay_dispatcher: Callable[[], Callable[[str], None] | None] | None = None,
     ) -> None:
         super().__init__(parent)
         self._dispatcher = dispatcher
+        self._overlay_dispatcher = overlay_dispatcher
         self.ipcReceived.connect(self._on_ipc_signal)
 
     @Slot(str)
     def handleIpc(self, message: str) -> None:  # noqa: N802 - exposed to JS by name
         self._dispatch(message)
+
+    @Slot(str)
+    def handleOverlayIpc(self, message: str) -> None:  # noqa: N802 - exposed to JS by name
+        if self._overlay_dispatcher is None:
+            return
+        target = self._overlay_dispatcher()
+        if target is None:
+            return
+        try:
+            target(message)
+        except Exception:  # noqa: BLE001 - 桥入口禁止向上抛异常
+            logger.exception("水印浮层 IPC 分发异常")
 
     @Slot(int)
     def notifyDocLoaded(self, page_count: int) -> None:  # noqa: N802 - exposed to JS by name

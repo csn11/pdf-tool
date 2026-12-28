@@ -3,7 +3,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable
 
-from PySide6.QtCore import QUrl
+from PySide6.QtCore import QUrl, QUrlQuery
 from PySide6.QtGui import QDragEnterEvent, QDragMoveEvent, QDropEvent
 from PySide6.QtWebChannel import QWebChannel
 from PySide6.QtWebEngineWidgets import QWebEngineView
@@ -80,8 +80,13 @@ class QtWebView(QWidget):
     ) -> None:
         super().__init__(parent)
         self._page = page
+        self._base_page = page
         self._query = query
         self._loaded = False
+        self._embedded = False
+        self._embed_page: str | None = None
+        self._embed_query: QUrlQuery | None = None
+        self._overlay_dispatch: Callable[[str], None] | None = None
         self._on_loaded: list[Callable[[], None]] = []
         self._pending_scripts: list[str] = []
         self._drop_handler = drop_handler
@@ -91,7 +96,7 @@ class QtWebView(QWidget):
         self._view = DropAwareWebEngineView(self._handle_drop, self)
         layout.addWidget(self._view)
 
-        self.bridge = WebBridge(dispatcher, self)
+        self.bridge = WebBridge(dispatcher, self, overlay_dispatcher=self._current_overlay)
         self._channel = QWebChannel(self._view.page())
         self._channel.registerObject("bridge", self.bridge)
         self._view.page().setWebChannel(self._channel)
@@ -130,6 +135,49 @@ class QtWebView(QWidget):
             callback()
         else:
             self._on_loaded.append(callback)
+
+    def is_embedded(self) -> bool:
+        return self._embedded
+
+    def set_embedded_load(self, page: str, payload: str) -> None:
+        """Stage a page that receives its context through the URL query."""
+        query = QUrlQuery()
+        query.addQueryItem("data", payload)
+        self._embed_page = page
+        self._embed_query = query
+        if self._loaded:
+            self.show_embedded()
+
+    def show_embedded(self) -> None:
+        if self._embed_page is None or self._embed_query is None:
+            self._back_to_base()
+            return
+        url = QUrl(self._page_url(self._embed_page))
+        url.setQuery(self._embed_query)
+        self._embedded = True
+        self._loaded = False
+        self._view.load(url)
+
+    def show_base(self) -> None:
+        self._embedded = False
+        self._embed_page = None
+        self._embed_query = None
+        self._overlay_dispatch = None
+        self.show_page(self._base_page)
+
+    def _back_to_base(self) -> None:
+        self._embedded = False
+        self._view.load(QUrl(self._page_url(self._base_page)))
+
+    def _current_overlay(self) -> Callable[[str], None] | None:
+        return self._overlay_dispatch
+
+    def set_overlay_dispatch(self, dispatcher: Callable[[str], None] | None) -> None:
+        self._overlay_dispatch = dispatcher
+
+    def forward_overlay_ipc(self, message: str) -> None:
+        if self._overlay_dispatch is not None:
+            self._overlay_dispatch(message)
 
     def when_ready(self, callback: Callable[[], None]) -> None:
         self.when_loaded(callback)

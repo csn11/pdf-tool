@@ -11,6 +11,13 @@
   - **文件合并**：按所选顺序合并多个 PDF。
   - **文件拆分**：按页码范围或目标大小拆分，输出到指定目录。
   - **删除页**：输入如 `2-4,5-7,8-8,9` 的页码区间，删除对应页，其余保留；输出到源文件同目录并追加 `_D` 标识，同名时自动加 `_1`/`_2` 避免覆盖。
+  - **增加水印**：支持文字/图片水印，可设位置、透明度、旋转角度、前景/背景、页面范围、字号与颜色。工具栏另有「添加水印」图标按钮，入口与菜单一致。
+  - **加密**：为当前 PDF 设置打开密码；**清除密码**：校验原密码后移除加密。
+- **水印交互**：
+  - 在已有 PDF 预览标签上使用时，水印面板以浮层嵌入当前标签；「返回」位于「清空」之前，运行按钮为「应用」，应用成功后自动关闭浮层回到 PDF 页面。
+  - 在首页等非预览页面使用时，以独立标签页打开；若已有活动的 PDF 标签会自动带入该文件，否则需先「选择 PDF」再配置水印。
+  - 两种入口语义统一为先行预览、用户主动保存才落盘：水印写入预览副本并刷新视图，不写回原文件；输出方式区域常驻提示「仅预览效果，不写入原文件」，需要持久化时使用「另存为」。
+- **加密 PDF 支持**：打开、水印、拆分等入口遇到加密 PDF 会弹出密码输入框；密码错误时保持弹框并重新提示，直到输入正确或取消。校验通过后按预览标签 / 水印面板分别缓存密码（按归一化路径匹配），同一文件后续操作不再重复弹框。
 - **体验**：最近文件列表、语言切换（简体中文 / English）、日志与崩溃转储（`logs/`）。
 - **文件选择**：各功能统一记忆「上一次选择文件的目录」，跨会话生效。
 
@@ -87,17 +94,20 @@ pdf-tool/
 ├── tools/                  # 业务能力（与 UI 解耦）
 │   ├── common.py           # 公共：页码范围解析、唯一输出名等
 │   ├── merge_service.py    # 合并
-│   ├── split_service.py    # 拆分（按范围 / 按大小）
-│   └── delete_service.py   # 删除页
+│   ├── split_service.py    # 拆分（按范围 / 按大小）、页数探测（支持解密）
+│   ├── delete_service.py   # 删除页
+│   ├── watermark_service.py # 水印（文字/图片，加密 PDF 需密码）
+│   └── crypto_service.py   # 加密 / 清除密码 / 加密检测与密码校验
 ├── layout/                 # PySide6 UI 层
 │   ├── constants.py        # 版本、路径、页面常量
-│   ├── main_layout.py      # 主布局与 HTML 标签页
+│   ├── main_layout.py      # 主布局与 HTML 标签页（含水印浮层宿主）
 │   ├── menu_bar.py         # 菜单（文件 / 设置 / 工具 / 帮助）
 │   ├── status_bar.py / tab_bar.py / widgets.py / qt_web_view.py
 │   └── lang/               # 国际化：zh_CN.py / en_US.py
 ├── static/                 # 前端资源（本地 HTML + 适配层）
 │   ├── index.html / pdf_viewer.html / merge.html / split.html / delete.html
-│   ├── app/                # 自有适配层（app_viewer.mjs、样式、图标、QWebChannel 引导）
+│   ├── watermark.html / watermark_overlay.html  # 水印独立页 / 标签内浮层
+│   ├── app/                # 自有适配层（app_viewer.mjs、app_toolbar.css、样式、图标、QWebChannel 引导）
 │   └── pdfjs/              # PDF.js 发行包（第三方，不入库，见上文）
 ├── assets/                 # 应用图标 app.ico / app.png
 ├── config/                 # 运行时设置（settings.json 不入库）
@@ -116,6 +126,8 @@ pdf-tool/
 - **前端桥接**：`web_bridge.py` 通过 QWebChannel 暴露 `window.__bridge.handleIpc(payload)`，后端按 `type` 分发；每类功能对应独立 HTML 页面，通过 `main_layout.open_html_tab` 打开。
 - **资源安全**：`scheme_handler.py` 用自定义 scheme 提供本地资源，强制路径规范化与根校验，防目录逃逸。
 - **公共能力复用**：页码范围解析、唯一输出命名等集中 `tools/common.py`，避免各业务重复实现。
+- **水印入口复用**：`watermark.html` 与 `watermark_overlay.html` 共享同一套 DOM 与业务脚本，仅初始化方式与按钮文案不同；浮层通过自定义 scheme 注入标签内，避免为两种入口维护两份逻辑。
+- **密码缓存分层**：预览标签的解锁密码按标签缓存于 `_tab_ciphers`，独立水印页的密码按面板缓存于 `_watermark_ciphers`；页数探测统一走 `probe_page_count(path, password)`，加密文件在无缓存密码时弹框，避免同一文件重复输入。
 
 ## 许可证
 

@@ -7,6 +7,10 @@ class SplitError(Exception):
     """Raised when a page range expression is invalid or cannot be applied."""
 
 
+class EncryptedPdfError(SplitError):
+    """Raised when an encrypted PDF needs a valid password before it can be read."""
+
+
 def parse_ranges(ranges_text: str) -> list[tuple[int, int]]:
     """Parse a range expression like "2-4,5-7,8-8,9" into page intervals.
 

@@ -9,7 +9,7 @@ from pathlib import Path
 from pypdf import PdfReader, PdfWriter
 from pypdf.errors import PyPdfError
 
-from tools.common import SplitError, parse_ranges, unique_target
+from tools.common import EncryptedPdfError, SplitError, parse_ranges, unique_target
 
 logger = logging.getLogger(__name__)
 
@@ -25,10 +25,21 @@ def normalize_source(source: Path) -> Path:
     return path
 
 
-def probe_page_count(source: Path) -> int:
+def probe_page_count(source: Path, password: str = "") -> int:
     path = normalize_source(source)
     try:
         reader = PdfReader(str(path))
+    except (PyPdfError, OSError) as exc:
+        raise SplitError(f"failed to read PDF: {exc}") from exc
+    if reader.is_encrypted:
+        if not password:
+            raise EncryptedPdfError(f"PDF is encrypted, password required: {source}")
+        try:
+            if reader.decrypt(password) == 0:
+                raise EncryptedPdfError(f"PDF password is incorrect: {source}")
+        except PyPdfError as exc:
+            raise EncryptedPdfError(f"failed to decrypt PDF: {exc}") from exc
+    try:
         return len(reader.pages)
     except (PyPdfError, OSError) as exc:
         raise SplitError(f"failed to read PDF: {exc}") from exc

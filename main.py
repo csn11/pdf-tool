@@ -36,6 +36,8 @@ from layout.constants import (
     MERGE_PAGE,
     SPLIT_PAGE,
     STATIC_DIR,
+    WATERMARK_OVERLAY_PAGE,
+    WATERMARK_PAGE,
 )
 from layout.dialogs import ask_password
 from layout.lang import messages_for, set_language, tr
@@ -57,6 +59,7 @@ from tools.crypto_service import (
 from tools.delete_service import delete_pages
 from tools.merge_service import MergeError, merge_pdfs
 from tools.split_service import (
+    EncryptedPdfError,
     SplitError,
     build_jobs,
     output_dir_for,
@@ -64,6 +67,12 @@ from tools.split_service import (
     probe_page_count,
     split_pdf,
     split_pdf_by_size,
+)
+from tools.watermark_service import (
+    apply_watermark,
+    default_font_config,
+    list_common_fonts,
+    resolve_common_font,
 )
 
 logger = logging.getLogger(__name__)
@@ -85,6 +94,8 @@ class MainWindow(QMainWindow):
         self._pending_saves: dict[str, int] = {}
         self._pending_save_cipher: dict[str, str | None] = {}
         self._pending_save_as: dict[str, int] = {}
+        self._tab_ciphers: dict[int, tuple[str, str]] = {}
+        self._watermark_ciphers: dict[int, tuple[str, str]] = {}
         self._sender_view: QtWebView | None = None
         self._last_pick_dir: str = str(self._config.get("last_pick_dir", "") or "")
         self._preview.reset()
@@ -122,6 +133,7 @@ class MainWindow(QMainWindow):
             "merge": self.open_merge_tab,
             "split": self.open_split_tab,
             "delete": self.open_delete_tab,
+            "watermark": self.open_watermark_tab,
             "remove_password": self.remove_password_current,
             "encrypt": self.encrypt_current,
             "welcome": self.show_home,
@@ -143,6 +155,11 @@ class MainWindow(QMainWindow):
             logger.info("已打开主页标签")
 
     def reload_current(self) -> None:
+        current = self.main_layout.current_pdf_view()
+        if current is not None and self.main_layout.current_view_is_overlay():
+            self.main_layout.reload_source_view(current)
+            logger.info("已关闭水印面板浮层，返回 PDF 预览")
+            return
         if self.main_layout.reload_current():
             self._refresh_history()
             logger.info("已重载当前标签页")
@@ -152,6 +169,10 @@ class MainWindow(QMainWindow):
         if view is None:
             self.main_layout.status_bar.set_message(tr("status.save_no_pdf"))
             logger.debug("保存被忽略：当前标签不是 PDF")
+            return
+        if self.main_layout.is_watermark_host(view):
+            self.main_layout.status_bar.set_message(tr("status.busy"))
+            logger.debug("保存被忽略：当前标签处于水印面板浮层")
             return
         source = self._tab_sources.get(id(view))
         if not source:
@@ -780,6 +801,529 @@ class MainWindow(QMainWindow):
         script = f"window.deleteShowResult && window.deleteShowResult({payload});"
         view.eval_js(script)
 
+    def open_watermark_tab(self) -> None:
+        host = self.main_layout.current_pdf_view()
+        record = self._tab_previews.get(id(host)) if host is not None else None
+        if host is not None and record is not None:
+            self._open_watermark_overlay(host, record)
+            return
+        self._open_watermark_standalone()
+
+    def _open_watermark_overlay(self, host: QtWebView, record: str) -> None:
+        source = self._tab_sources.get(id(host))
+        info = self._watermark_file_info(source) if source is not None else None
+        payload = json.dumps(self._watermark_bootstrap(info), ensure_ascii=False)
+        self.main_layout.register_watermark_host(host, record)
+        view = self.main_layout.show_watermark_in_source(
+            record, WATERMARK_OVERLAY_PAGE, payload, self._watermark_overlay_ipc
+        )
+        if view is None:
+            self._open_watermark_standalone()
+            return
+        self.main_layout.status_bar.set_message(tr("status.watermark_opened"))
+
+    def _open_watermark_standalone(self) -> None:
+        holder: list[QtWebView] = []
+        active_source = self._active_pdf_source()
+
+        def watermark_dispatcher(message: str) -> None:
+            self._sender_view = holder[0]
+            try:
+                self.handle_ipc(message)
+            finally:
+                self._sender_view = None
+
+        view = self.main_layout.open_html_tab(
+            tr("tab.watermark"), WATERMARK_PAGE, dispatcher=watermark_dispatcher
+        )
+        holder.append(view)
+        script = self._watermark_init_script()
+
+        if active_source:
+
+            def after_init() -> None:
+                view.eval_js(script)
+                self._watermark_push_file(view, active_source)
+
+            view.when_loaded(after_init)
+        else:
+            view.when_loaded(lambda: view.eval_js(script))
+        self.main_layout.status_bar.set_message(tr("status.watermark_opened"))
+
+    def _watermark_bootstrap(self, info: dict[str, Any] | None) -> dict[str, Any]:
+        font_overrides = self._watermark_font_overrides()
+        fonts = []
+        for entry in list_common_fonts(font_overrides):
+            font_key = str(entry.get("key", ""))
+            fonts.append(
+                {
+                    "name": self._watermark_font_label(font_key, font_overrides),
+                    "path": entry.get("path", ""),
+                    "exists": entry.get("exists", False),
+                }
+            )
+        default_font = _default_watermark_font()
+        return {
+            "i18n": {
+                key: value for key, value in messages_for().items() if key.startswith("watermark.")
+            },
+            "fonts": fonts,
+            "default": str(default_font) if default_font is not None else "",
+            "file": info,
+        }
+
+    def _watermark_init_script(self) -> str:
+        bootstrap = self._watermark_bootstrap(None)
+        payload = json.dumps(bootstrap["i18n"], ensure_ascii=False)
+        fonts_payload = json.dumps(
+            {"fonts": bootstrap["fonts"], "default": bootstrap["default"]},
+            ensure_ascii=False,
+        )
+        return (
+            f"window.applyI18n && window.applyI18n({payload});"
+            f"window.watermarkSetFonts && window.watermarkSetFonts({fonts_payload});"
+        )
+
+    def _watermark_overlay_ipc(self, message: str) -> None:
+        view = self.main_layout.active_watermark_view()
+        if view is None:
+            return
+        self._sender_view = view
+        try:
+            self.handle_ipc(message)
+        finally:
+            self._sender_view = None
+
+    def _watermark_probe_pages(
+        self,
+        chosen: str,
+        source_view: QtWebView | None,
+        page_view: QtWebView | None = None,
+    ) -> tuple[int, str] | None:
+        password = self._cached_cipher_password(source_view, page_view, chosen)
+        path = Path(chosen)
+        try:
+            return probe_page_count(path, password), password
+        except EncryptedPdfError as exc:
+            logger.debug("水印文件需要密码：%s（%s）", chosen, exc)
+        except SplitError as exc:
+            logger.warning("水印文件读取失败：%s（%s）", chosen, exc)
+            return None
+        key = self._cipher_key(chosen)
+        incorrect = bool(password)
+        while True:
+            entered = ask_password(self, path.name, incorrect=incorrect)
+            if not entered:
+                return None
+            try:
+                pages = probe_page_count(path, entered)
+            except EncryptedPdfError as exc:
+                logger.warning("水印文件密码错误：%s（%s）", chosen, exc)
+                incorrect = True
+                continue
+            except SplitError as exc:
+                logger.warning("水印文件解密失败：%s（%s）", chosen, exc)
+                return None
+            self._store_cipher(source_view, page_view, key, entered)
+            return pages, entered
+
+    def _cipher_key(self, raw_path: str) -> str | None:
+        resolved = normalize_file_path(raw_path)
+        return str(resolved) if resolved is not None else None
+
+    def _cached_cipher_password(
+        self, source_view: QtWebView | None, page_view: QtWebView | None, raw_path: str
+    ) -> str:
+        if source_view is not None:
+            cached = self._tab_cipher_password(source_view)
+            if cached:
+                return cached
+        if page_view is not None:
+            return self._watermark_page_cipher_password(page_view, raw_path)
+        return ""
+
+    def _store_cipher(
+        self,
+        source_view: QtWebView | None,
+        page_view: QtWebView | None,
+        key: str | None,
+        password: str,
+    ) -> None:
+        if source_view is not None:
+            raw = self._tab_sources.get(id(source_view))
+            if raw is not None:
+                self._tab_ciphers[id(source_view)] = (raw, password)
+        if page_view is not None and key is not None:
+            self._watermark_ciphers[id(page_view)] = (key, password)
+
+    def _watermark_file_info(self, chosen: str) -> dict[str, Any] | None:
+        view = self._find_open_view_by_path(chosen)
+        previewed = view is not None
+        probed = self._watermark_probe_pages(chosen, view)
+        if probed is None:
+            return None
+        pages, _password = probed
+        try:
+            size_bytes = Path(chosen).stat().st_size
+        except OSError as exc:
+            logger.warning("读取待加水印的 PDF 失败：%s", exc)
+            return None
+        return {
+            "path": chosen,
+            "name": Path(chosen).name,
+            "pages": pages,
+            "size_bytes": size_bytes,
+            "previewed": previewed,
+        }
+
+    def _active_pdf_source(self) -> str | None:
+        view = self.main_layout.current_pdf_view()
+        if view is None:
+            return None
+        return self._tab_sources.get(id(view))
+
+    def _watermark_close(self) -> None:
+        view = self._sender_view
+        if view is None:
+            return
+        if self._jobs.is_busy():
+            self.main_layout.status_bar.set_message(tr("status.busy"))
+            return
+        self.main_layout.reload_source_view(view)
+        self.main_layout.status_bar.set_message(tr("status.idle"))
+
+    def _watermark_font_overrides(self) -> dict[str, object]:
+        raw = self._config.get("watermark_fonts")
+        if isinstance(raw, dict):
+            return raw
+        defaults = default_font_config()
+        self._config.set("watermark_fonts", defaults)
+        return dict(defaults)
+
+    def _watermark_font_label(self, font_key: str, overrides: dict[str, object]) -> str:
+        i18n_key = f"watermark.font.name.{font_key}"
+        label = tr(i18n_key)
+        if label != i18n_key:
+            return label
+        raw = overrides.get(font_key)
+        if isinstance(raw, dict):
+            custom = raw.get("label")
+            if isinstance(custom, str) and custom:
+                return custom
+        return font_key
+
+    def _watermark_pick_file(self) -> None:
+        view = self._sender_view
+        if view is None:
+            return
+        pdf_filter = tr("dialog.watermark.pick_filter")
+        all_filter = tr("dialog.open_file.all_filter")
+        chosen, _ = QFileDialog.getOpenFileName(
+            self,
+            tr("dialog.watermark.title"),
+            self._pick_dir(),
+            f"{pdf_filter} (*.pdf);;{all_filter} (*.*)",
+        )
+        if not chosen:
+            return
+        self._remember_dir(chosen)
+        self._watermark_push_file(view, chosen)
+
+    def _watermark_push_file(self, view: QtWebView, chosen: str) -> None:
+        source_view = self._find_open_view_by_path(chosen)
+        previewed = source_view is not None
+        probed = self._watermark_probe_pages(chosen, source_view, view)
+        if probed is None:
+            logger.warning("无法读取待加水印的 PDF：%s", chosen)
+            message = tr("watermark.status_read_failed")
+            self.main_layout.status_bar.set_message(message)
+            self._watermark_notify(view, {"ok": False, "error": message, "canceled": True})
+            return
+        pages, _password = probed
+        try:
+            size_bytes = Path(chosen).stat().st_size
+        except OSError as exc:
+            logger.warning("读取待加水印的 PDF 失败：%s", exc)
+            self.main_layout.status_bar.set_message(tr("status.watermark_failed", reason=str(exc)))
+            self._watermark_notify(view, {"ok": False, "error": str(exc)})
+            return
+        resolved = self._cipher_key(chosen)
+        info = {
+            "path": resolved if resolved is not None else chosen,
+            "name": Path(chosen).name,
+            "pages": pages,
+            "size_bytes": size_bytes,
+            "previewed": previewed,
+        }
+        logger.info(
+            "已选择待加水印的 PDF：%s（%d 页，%d 字节，预览模式=%s）",
+            chosen,
+            pages,
+            size_bytes,
+            previewed,
+        )
+        payload = json.dumps(info, ensure_ascii=False)
+        script = f"window.watermarkSetFile && window.watermarkSetFile({payload});"
+        view.eval_js(script)
+
+    def _watermark_pick_image(self) -> None:
+        view = self._sender_view
+        if view is None:
+            return
+        image_filter = tr("dialog.watermark.image_filter")
+        all_filter = tr("dialog.open_file.all_filter")
+        chosen, _ = QFileDialog.getOpenFileName(
+            self,
+            tr("dialog.watermark.image_title"),
+            self._pick_dir(),
+            f"{image_filter} (*.png *.jpg *.jpeg *.bmp *.gif);;{all_filter} (*.*)",
+        )
+        if not chosen:
+            return
+        self._remember_dir(chosen)
+        logger.info("已选择水印图片：%s", chosen)
+        payload = json.dumps({"path": chosen, "name": Path(chosen).name}, ensure_ascii=False)
+        script = f"window.watermarkSetImage && window.watermarkSetImage({payload});"
+        view.eval_js(script)
+
+    def _watermark_pick_font(self) -> None:
+        view = self._sender_view
+        if view is None:
+            return
+        font_filter = tr("watermark.font_label")
+        all_filter = tr("dialog.open_file.all_filter")
+        chosen, _ = QFileDialog.getOpenFileName(
+            self,
+            tr("watermark.font_pick"),
+            self._pick_dir(),
+            f"{font_filter} (*.ttf *.otf *.ttc);;{all_filter} (*.*)",
+        )
+        if not chosen:
+            return
+        self._remember_dir(chosen)
+        logger.info("已选择水印字体：%s", chosen)
+        payload = json.dumps({"path": chosen, "name": Path(chosen).name}, ensure_ascii=False)
+        script = f"window.watermarkSetFont && window.watermarkSetFont({payload});"
+        view.eval_js(script)
+
+    def _watermark_request(self, params: dict[str, object]) -> None:
+        view = self._sender_view
+        path = params.get("path")
+        if not isinstance(path, str) or not path:
+            self.main_layout.status_bar.set_message(tr("status.watermark_no_file"))
+            if view is not None:
+                self._watermark_notify(view, {"ok": False, "error": tr("status.watermark_no_file")})
+            return
+        source = normalize_file_path(path)
+        if source is None:
+            self.main_layout.status_bar.set_message(tr("status.watermark_no_file"))
+            if view is not None:
+                self._watermark_notify(view, {"ok": False, "error": tr("status.watermark_no_file")})
+            return
+        if self._jobs.is_busy():
+            self.main_layout.status_bar.set_message(tr("status.busy"))
+            if view is not None:
+                self._watermark_notify(view, {"ok": False, "error": tr("status.busy")})
+            return
+
+        mode = _str_param(params, "mode")
+        text = _str_param(params, "text")
+        image = _str_param(params, "image")
+        position = _str_param(params, "position")
+        opacity = _str_param(params, "opacity")
+        rotation = _int_param(params, "rotation", 0)
+        layer = _str_param(params, "layer")
+        ranges_text = _str_param(params, "ranges")
+        font_file = _str_param(params, "font")
+        font_size = _float_param(params, "font_size", 36.0)
+        color_raw = _str_param(params, "color")
+        color = (0.5, 0.5, 0.5)
+        if color_raw.startswith("#") and len(color_raw) == 7:
+            try:
+                color = (
+                    int(color_raw[1:3], 16) / 255.0,
+                    int(color_raw[3:5], 16) / 255.0,
+                    int(color_raw[5:7], 16) / 255.0,
+                )
+            except ValueError:
+                color = (0.5, 0.5, 0.5)
+        overwrite = bool(params.get("overwrite"))
+        bold = bool(params.get("bold"))
+        italic = bool(params.get("italic"))
+        underline = bool(params.get("underline"))
+
+        if mode == "text":
+            if not text.strip():
+                self.main_layout.status_bar.set_message(tr("status.watermark_no_file"))
+                if view is not None:
+                    self._watermark_notify(
+                        view, {"ok": False, "error": tr("watermark.status_need_text")}
+                    )
+                return
+            font_path: Path | None = None
+            if font_file:
+                candidate = Path(font_file)
+                if candidate.is_file():
+                    font_path = candidate
+                else:
+                    font_path = resolve_common_font(font_file, self._watermark_font_overrides())
+            else:
+                font_path = _default_watermark_font()
+            if font_path is None:
+                message = tr("watermark.status_font_missing")
+                self.main_layout.status_bar.set_message(message)
+                if view is not None:
+                    self._watermark_notify(view, {"ok": False, "error": message})
+                return
+        else:
+            if not image:
+                if view is not None:
+                    self._watermark_notify(
+                        view, {"ok": False, "error": tr("watermark.status_need_image")}
+                    )
+                return
+            font_path = None
+            text = ""
+
+        want_preview = bool(params.get("preview_mode"))
+        preview_view = self._find_open_view_by_path(str(source))
+        preview_name: str | None = None
+        if preview_view is not None:
+            preview_name = self._tab_previews.get(id(preview_view))
+        preview_mode = want_preview and preview_view is not None and preview_name is not None
+        if want_preview and not preview_mode:
+            message = tr("watermark.status_not_previewed")
+            self.main_layout.status_bar.set_message(message)
+            if view is not None:
+                self._watermark_notify(view, {"ok": False, "error": message})
+            return
+
+        password = self._cached_cipher_password(preview_view, view, str(source))
+        try:
+            encrypted = probe_encryption(source)
+        except CryptoError as exc:
+            self.main_layout.status_bar.set_message(tr("status.watermark_failed", reason=str(exc)))
+            if view is not None:
+                self._watermark_notify(view, {"ok": False, "error": str(exc)})
+            return
+        if encrypted and not password:
+            incorrect = False
+            while True:
+                entered = ask_password(self, source.name, incorrect=incorrect)
+                if not entered:
+                    if view is not None:
+                        self._watermark_notify(
+                            view,
+                            {
+                                "ok": False,
+                                "error": tr("watermark.status_canceled"),
+                                "canceled": True,
+                            },
+                        )
+                    return
+                try:
+                    if verify_password(source, entered):
+                        password = entered
+                        self._store_cipher(
+                            preview_view, view, self._cipher_key(str(source)), entered
+                        )
+                        break
+                except CryptoError as exc:
+                    if view is not None:
+                        self._watermark_notify(view, {"ok": False, "error": str(exc)})
+                    return
+                logger.warning("水印密码错误：%s", source)
+                incorrect = True
+
+        dest: Path | None = None
+        if preview_mode and preview_name is not None:
+            dest = self._preview.target_for(preview_name)
+        elif overwrite:
+            dest = source
+        else:
+            suggested = str(source.with_name(f"{source.stem}-watermark{source.suffix}"))
+            chosen_dest, _ = QFileDialog.getSaveFileName(
+                self,
+                tr("dialog.watermark.title"),
+                suggested,
+                f"{tr('dialog.watermark.pick_filter')} (*.pdf)",
+            )
+            if not chosen_dest:
+                if view is not None:
+                    self._watermark_notify(
+                        view,
+                        {"ok": False, "error": tr("watermark.status_canceled"), "canceled": True},
+                    )
+                return
+            dest = Path(chosen_dest)
+
+        self.main_layout.status_bar.set_message(tr("status.watermarking"))
+
+        def work(progress: ProgressFn) -> Path:
+            progress(0, 1)
+            target = apply_watermark(
+                source,
+                dest=dest,
+                ranges_text=ranges_text,
+                position=position,
+                opacity=opacity,
+                rotation=rotation,
+                layer=layer,
+                text=text,
+                font_path=font_path,
+                font_size=font_size,
+                color=color,
+                image_path=Path(image) if (mode != "text" and image) else None,
+                bold=bold,
+                italic=italic,
+                underline=underline,
+                password=password,
+            )
+            progress(1, 1)
+            return target
+
+        def on_done(target: Path) -> None:
+            if preview_mode and preview_view is not None:
+                reload_view = getattr(self.main_layout, "reload_pdf_view", None)
+                if callable(reload_view):
+                    reload_view(preview_view)
+                self.main_layout.status_bar.set_message(tr("status.watermark_preview_done"))
+                logger.info("水印已应用到预览副本：%s（原文件未改动：%s）", target, source)
+                if view is not None:
+                    self._watermark_notify(
+                        view,
+                        {
+                            "ok": True,
+                            "previewed": True,
+                            "path": str(source),
+                            "message": tr("watermark.preview_done_message"),
+                        },
+                    )
+                return
+            logger.info("PDF 已添加水印：%s -> %s", source, target)
+            self.main_layout.status_bar.set_message(tr("status.watermark_done", path=str(target)))
+            if view is not None:
+                self._watermark_notify(view, {"ok": True, "path": str(target)})
+
+        def on_error(exc: Exception) -> None:
+            logger.warning("添加水印失败：%s", exc)
+            self.main_layout.status_bar.set_message(tr("status.watermark_failed", reason=str(exc)))
+            if view is not None:
+                self._watermark_notify(view, {"ok": False, "error": str(exc)})
+
+        self._jobs.start(
+            work,
+            on_done=on_done,
+            on_error=on_error,
+            on_progress=None,
+            label="watermark",
+        )
+
+    def _watermark_notify(self, view: QtWebView, result: dict[str, object]) -> None:
+        payload = json.dumps(result, ensure_ascii=False)
+        script = f"window.watermarkShowResult && window.watermarkShowResult({payload});"
+        view.eval_js(script)
+
     def _on_files_dropped(self, paths: list[str]) -> None:
         if not paths:
             return
@@ -801,6 +1345,28 @@ class MainWindow(QMainWindow):
                 if view is not None:
                     return view
         return None
+
+    def _remember_tab_cipher(self, preview_name: str, source: Path, password: str) -> None:
+        for view_id, name in self._tab_previews.items():
+            if name == preview_name:
+                self._tab_ciphers[view_id] = (str(source), password)
+
+    def _tab_cipher_password(self, view: QtWebView) -> str:
+        raw = self._tab_sources.get(id(view))
+        entry = self._tab_ciphers.get(id(view))
+        if raw is None or entry is None:
+            return ""
+        return entry[1] if entry[0] == raw else ""
+
+    def _watermark_page_cipher_password(self, view: QtWebView, path: str) -> str:
+        entry = self._watermark_ciphers.get(id(view))
+        key = self._cipher_key(path)
+        if entry is None or key is None:
+            return ""
+        return entry[1] if entry[0] == key else ""
+
+    def _forget_tab_cipher(self, view_id: int) -> None:
+        self._tab_ciphers.pop(view_id, None)
 
     def _find_view_by_id(self, view_id: int) -> QtWebView | None:
         tab_bar = self.main_layout.tab_bar
@@ -828,6 +1394,7 @@ class MainWindow(QMainWindow):
         view = self.main_layout.open_pdf_tab(title, relative_url)
         self._tab_previews[id(view)] = name
         self._tab_sources[id(view)] = str(resolved)
+        self._tab_ciphers.pop(id(view), None)
         self.main_layout.status_bar.set_message(tr("status.opened", title=title))
         logger.info("已打开 PDF：%s", resolved)
         if self._history.record(str(resolved)):
@@ -861,6 +1428,7 @@ class MainWindow(QMainWindow):
 
         def on_done(decrypted: Path) -> None:
             self._load_pdf_preview(decrypted, source)
+            self._remember_tab_cipher(decrypted.name, source, password)
             if self._history.record(str(source)):
                 self._refresh_history()
 
@@ -881,6 +1449,10 @@ class MainWindow(QMainWindow):
         if view is None:
             self.main_layout.status_bar.set_message(tr("dialog.file_menu.no_pdf"))
             logger.debug("操作被忽略：当前标签不是 PDF")
+            return None
+        if self.main_layout.is_watermark_host(view):
+            self.main_layout.status_bar.set_message(tr("status.busy"))
+            logger.debug("操作被忽略：当前标签处于水印面板浮层")
             return None
         raw = self._tab_sources.get(id(view))
         if not raw:
@@ -1041,8 +1613,11 @@ class MainWindow(QMainWindow):
     def _on_tab_closed(self, view: QtWebView | None) -> None:
         if view is None:
             return
+        self.main_layout.forget_watermark_view(view)
         name = self._tab_previews.pop(id(view), None)
         self._tab_sources.pop(id(view), None)
+        self._tab_ciphers.pop(id(view), None)
+        self._watermark_ciphers.pop(id(view), None)
         if name is not None:
             self._preview.remove(name)
 
@@ -1052,6 +1627,8 @@ class MainWindow(QMainWindow):
             self._preview.remove(name)
         self._tab_previews.clear()
         self._tab_sources.clear()
+        self._tab_ciphers.clear()
+        self._watermark_ciphers.clear()
         self._pending_saves.clear()
 
     def handle_ipc(self, message: str) -> None:
@@ -1090,6 +1667,9 @@ class MainWindow(QMainWindow):
                     return
         if msg_type == "save-request":
             self.save_current_pdf()
+            return
+        if msg_type == "watermark":
+            self.open_watermark_tab()
             return
         if msg_type == "save-as-request":
             self.save_as_current_pdf()
@@ -1154,14 +1734,66 @@ class MainWindow(QMainWindow):
                 else:
                     logger.warning("删除页请求字段非法：%s", payload)
             return
+        if msg_type == "watermark-pick-file":
+            self._watermark_pick_file()
+            return
+        if msg_type == "watermark-close":
+            self._watermark_close()
+            return
+        if msg_type == "watermark-pick-image":
+            self._watermark_pick_image()
+            return
+        if msg_type == "watermark-pick-font":
+            self._watermark_pick_font()
+            return
+        if msg_type == "watermark-request":
+            if isinstance(payload, dict):
+                self._watermark_request(payload)
+            else:
+                logger.warning("水印请求字段非法：%s", payload)
+            return
         self.main_layout.status_bar.set_message(tr("status.ipc_unknown", type=msg_type))
 
     def closeEvent(self, event: Any) -> None:  # noqa: N802 - Qt override
         logger.info("用户请求关闭窗口")
         self._jobs.wait_for_done()
         self._tab_previews.clear()
+        self._tab_ciphers.clear()
+        self._watermark_ciphers.clear()
         self._preview.reset()
         event.accept()
+
+
+def _str_param(params: dict[str, object], key: str) -> str:
+    value = params.get(key)
+    return value if isinstance(value, str) else ""
+
+
+def _int_param(params: dict[str, object], key: str, default: int) -> int:
+    value = params.get(key)
+    return value if isinstance(value, int) and not isinstance(value, bool) else default
+
+
+def _float_param(params: dict[str, object], key: str, default: float) -> float:
+    value = params.get(key)
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return float(value)
+    return default
+
+
+def _default_watermark_font() -> Path | None:
+    candidates = [
+        Path("C:/Windows/Fonts/simhei.ttf"),
+        Path("C:/Windows/Fonts/msyh.ttc"),
+        Path("C:/Windows/Fonts/simsun.ttc"),
+        Path("/System/Library/Fonts/PingFang.ttc"),
+        Path("/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc"),
+        Path("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc"),
+    ]
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate
+    return None
 
 
 def _set_windows_app_user_model_id() -> None:

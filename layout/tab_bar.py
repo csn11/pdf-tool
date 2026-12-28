@@ -77,6 +77,9 @@ class TabBar(QTabWidget):
     def close_current_tab(self) -> None:
         self._close_widget(self.currentWidget())
 
+    def close_view(self, view: QtWebView) -> None:
+        self._close_widget(view)
+
     def close_all(self) -> None:
         while self.count() > 0:
             widget = self.widget(0)

@@ -135,6 +135,16 @@
   mask-image: url(icons/toolbarButton-saveAs.svg);
 }
 
+/*
+ * "Add Watermark" button: application-owned, placed right after the stamp
+ * (add image) button in the editor group. Routes the same intent as the
+ * menu item through the bridge instead of the native editor.
+ */
+#watermarkButton::before {
+  -webkit-mask-image: url(icons/toolbarButton-watermark.svg);
+  mask-image: url(icons/toolbarButton-watermark.svg);
+}
+
 #quickTools {
   gap: 2px;
   align-items: center;
