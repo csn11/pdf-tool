@@ -26,6 +26,7 @@ logs/
 *.log
 static/.preview/
 config/settings.json
+pdf/
 
 # Third-party: PDF.js distribution (vendored, not our source; keep locally to run)
 static/pdfjs/

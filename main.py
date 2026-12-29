@@ -34,6 +34,7 @@ from layout.constants import (
     ICON_PATH,
     LOG_DIR,
     MERGE_PAGE,
+    OCR_PAGE,
     SPLIT_PAGE,
     STATIC_DIR,
     WATERMARK_OVERLAY_PAGE,
@@ -58,6 +59,13 @@ from tools.crypto_service import (
 )
 from tools.delete_service import delete_pages
 from tools.merge_service import MergeError, merge_pdfs
+from tools.ocr_service import (
+    OCR_DIR_NAME,
+    OUTPUT_SUFFIX,
+    OcrError,
+    ocr_pdf,
+)
+from tools.ocr_service import resolve_font as ocr_resolve_font
 from tools.split_service import (
     EncryptedPdfError,
     SplitError,
@@ -134,6 +142,7 @@ class MainWindow(QMainWindow):
             "split": self.open_split_tab,
             "delete": self.open_delete_tab,
             "watermark": self.open_watermark_tab,
+            "ocr": self.open_ocr_tab,
             "remove_password": self.remove_password_current,
             "encrypt": self.encrypt_current,
             "welcome": self.show_home,
@@ -170,7 +179,7 @@ class MainWindow(QMainWindow):
             self.main_layout.status_bar.set_message(tr("status.save_no_pdf"))
             logger.debug("保存被忽略：当前标签不是 PDF")
             return
-        if self.main_layout.is_watermark_host(view):
+        if self.main_layout.is_overlay_host(view):
             self.main_layout.status_bar.set_message(tr("status.busy"))
             logger.debug("保存被忽略：当前标签处于水印面板浮层")
             return
@@ -813,8 +822,8 @@ class MainWindow(QMainWindow):
         source = self._tab_sources.get(id(host))
         info = self._watermark_file_info(source) if source is not None else None
         payload = json.dumps(self._watermark_bootstrap(info), ensure_ascii=False)
-        self.main_layout.register_watermark_host(host, record)
-        view = self.main_layout.show_watermark_in_source(
+        self.main_layout.register_overlay_host(host, record)
+        view = self.main_layout.show_overlay_in_source(
             record, WATERMARK_OVERLAY_PAGE, payload, self._watermark_overlay_ipc
         )
         if view is None:
@@ -885,7 +894,7 @@ class MainWindow(QMainWindow):
         )
 
     def _watermark_overlay_ipc(self, message: str) -> None:
-        view = self.main_layout.active_watermark_view()
+        view = self.main_layout.active_overlay_view()
         if view is None:
             return
         self._sender_view = view
@@ -990,6 +999,249 @@ class MainWindow(QMainWindow):
             self.main_layout.status_bar.set_message(tr("status.busy"))
             return
         self.main_layout.reload_source_view(view)
+        self.main_layout.status_bar.set_message(tr("status.idle"))
+
+    def open_ocr_tab(self) -> None:
+        host = self.main_layout.current_pdf_view()
+        record = self._tab_previews.get(id(host)) if host is not None else None
+        if host is not None and record is not None:
+            self._open_ocr_overlay(host, record)
+            return
+        self._open_ocr_standalone()
+
+    def _open_ocr_overlay(self, host: QtWebView, record: str) -> None:
+        source = self._tab_sources.get(id(host))
+        info = self._ocr_file_info(source) if source is not None else None
+        bootstrap = {
+            "overlay": True,
+            "i18n": {key: value for key, value in messages_for().items() if key.startswith("ocr.")},
+            "file": info,
+        }
+        payload = json.dumps(bootstrap, ensure_ascii=False)
+        self.main_layout.register_overlay_host(host, record)
+        view = self.main_layout.show_overlay_in_source(
+            record, OCR_PAGE, payload, self._ocr_overlay_ipc
+        )
+        if view is None:
+            self._open_ocr_standalone()
+            return
+        self.main_layout.status_bar.set_message(tr("status.ocr_opened"))
+
+    def _ocr_overlay_ipc(self, message: str) -> None:
+        view = self.main_layout.active_overlay_view()
+        if view is None:
+            return
+        self._sender_view = view
+        try:
+            self.handle_ipc(message)
+        finally:
+            self._sender_view = None
+
+    def _open_ocr_standalone(self) -> None:
+        holder: list[QtWebView] = []
+        active_source = self._active_pdf_source()
+
+        def ocr_dispatcher(message: str) -> None:
+            self._sender_view = holder[0]
+            try:
+                self.handle_ipc(message)
+            finally:
+                self._sender_view = None
+
+        view = self.main_layout.open_html_tab(tr("tab.ocr"), OCR_PAGE, dispatcher=ocr_dispatcher)
+        holder.append(view)
+        messages = json.dumps(
+            {key: value for key, value in messages_for().items() if key.startswith("ocr.")},
+            ensure_ascii=False,
+        )
+
+        def after_init() -> None:
+            view.eval_js(f"window.applyI18n && window.applyI18n({messages});")
+            if active_source:
+                info = self._ocr_file_info(active_source)
+                if info is not None:
+                    payload = json.dumps(info, ensure_ascii=False)
+                    view.eval_js(f"window.ocrSetFile && window.ocrSetFile({payload});")
+
+        view.when_loaded(after_init)
+        self.main_layout.status_bar.set_message(tr("status.ocr_opened"))
+
+    def _ocr_file_info(self, chosen: str) -> dict[str, Any] | None:
+        path = Path(chosen)
+        try:
+            pages = probe_page_count(path)
+        except EncryptedPdfError:
+            return {"path": chosen, "name": path.name, "pages": 0, "size": 0}
+        except SplitError as exc:
+            logger.warning("OCR 文件读取失败：%s（%s）", chosen, exc)
+            return None
+        try:
+            size = path.stat().st_size
+        except OSError:
+            size = 0
+        return {"path": chosen, "name": path.name, "pages": pages, "size": size}
+
+    def _ocr_pick_file(self) -> None:
+        pdf_filter = tr("dialog.ocr.pick_filter")
+        chosen, _ = QFileDialog.getOpenFileName(
+            self,
+            tr("dialog.ocr.title"),
+            self._pick_dir(),
+            f"{pdf_filter} (*.pdf)",
+        )
+        if not chosen:
+            return
+        self._remember_dir(chosen)
+        info = self._ocr_file_info(chosen)
+        view = self._sender_view
+        if view is None:
+            return
+        payload = json.dumps(info, ensure_ascii=False) if info is not None else "null"
+        view.eval_js(f"window.ocrSetFile && window.ocrSetFile({payload});")
+
+    def _ocr_notify(self, view: QtWebView, result: dict[str, object]) -> None:
+        payload = json.dumps(result, ensure_ascii=False)
+        view.eval_js(f"window.ocrShowResult && window.ocrShowResult({payload});")
+
+    def _ocr_progress(self, view: QtWebView, value: int, total: int) -> None:
+        view.eval_js(f"window.ocrShowProgress && window.ocrShowProgress({value}, {total});")
+
+    def _ocr_request(self, params: dict[str, object]) -> None:
+        view = self._sender_view
+        path = params.get("path")
+        if not isinstance(path, str) or not path:
+            self.main_layout.status_bar.set_message(tr("status.ocr_no_file"))
+            if view is not None:
+                self._ocr_notify(view, {"ok": False, "error": tr("status.ocr_no_file")})
+            return
+        source = normalize_file_path(path)
+        if source is None:
+            self.main_layout.status_bar.set_message(tr("status.ocr_no_file"))
+            if view is not None:
+                self._ocr_notify(view, {"ok": False, "error": tr("status.ocr_no_file")})
+            return
+        if self._jobs.is_busy():
+            self.main_layout.status_bar.set_message(tr("status.busy"))
+            if view is not None:
+                self._ocr_notify(view, {"ok": False, "error": tr("status.busy")})
+            return
+
+        dpi = _int_param(params, "dpi", 300)
+        if dpi < 72 or dpi > 1200:
+            dpi = 300
+        min_confidence = _float_param(params, "min_confidence", 0.5)
+        if min_confidence < 0.0:
+            min_confidence = 0.0
+        elif min_confidence > 1.0:
+            min_confidence = 1.0
+
+        suggested_dir = source.parent / OCR_DIR_NAME
+        suggested_name = f"{source.stem}{OUTPUT_SUFFIX}{source.suffix}"
+        chosen_dest, _ = QFileDialog.getSaveFileName(
+            self,
+            tr("dialog.ocr.save_title"),
+            str(suggested_dir / suggested_name),
+            f"{tr('dialog.ocr.save_filter')} (*.pdf)",
+        )
+        if not chosen_dest:
+            self.main_layout.status_bar.set_message(tr("status.ocr_canceled"))
+            if view is not None:
+                canceled = tr("status.ocr_canceled")
+                self._ocr_notify(view, {"ok": False, "error": canceled, "canceled": True})
+            return
+        dest = Path(chosen_dest)
+        if not dest.name.lower().endswith(".pdf"):
+            dest = dest.with_name(dest.name + ".pdf")
+        if dest.expanduser().resolve() == source.resolve():
+            message = tr("dialog.ocr.same_as_source")
+            self.main_layout.status_bar.set_message(message)
+            if view is not None:
+                self._ocr_notify(view, {"ok": False, "error": message})
+            return
+
+        try:
+            ocr_resolve_font()
+        except OcrError as exc:
+            message = str(exc)
+            self.main_layout.status_bar.set_message(tr("status.ocr_failed", reason=message))
+            if view is not None:
+                self._ocr_notify(view, {"ok": False, "error": message})
+            return
+
+        password = ""
+        try:
+            encrypted = probe_encryption(source)
+        except CryptoError as exc:
+            self.main_layout.status_bar.set_message(tr("status.ocr_failed", reason=str(exc)))
+            if view is not None:
+                self._ocr_notify(view, {"ok": False, "error": str(exc)})
+            return
+        if encrypted and not password:
+            incorrect = False
+            while True:
+                entered = ask_password(self, source.name, incorrect=incorrect)
+                if not entered:
+                    if view is not None:
+                        canceled = tr("watermark.status_canceled")
+                        self._ocr_notify(view, {"ok": False, "error": canceled, "canceled": True})
+                    return
+                try:
+                    if verify_password(source, entered):
+                        password = entered
+                        break
+                except CryptoError as exc:
+                    if view is not None:
+                        self._ocr_notify(view, {"ok": False, "error": str(exc)})
+                    return
+                logger.warning("OCR 密码错误：%s", source)
+                incorrect = True
+
+        self.main_layout.status_bar.set_message(tr("status.ocr_running"))
+
+        def ocr_work(progress: ProgressFn) -> Path:
+            progress(0, 1)
+            return ocr_pdf(
+                source,
+                dest=dest,
+                dpi=dpi,
+                min_confidence=min_confidence,
+                progress=progress,
+                password=password,
+            )
+
+        def on_progress(current: int, total: int) -> None:
+            if view is not None:
+                self._ocr_progress(view, current, total)
+
+        def ocr_done(target: Path) -> None:
+            logger.info("OCR 完成：%s -> %s", source, target)
+            self.main_layout.status_bar.set_message(tr("status.ocr_done", path=str(target)))
+            if view is not None:
+                self._ocr_notify(view, {"ok": True, "path": str(target)})
+
+        def ocr_error(exc: Exception) -> None:
+            logger.warning("OCR 失败：%s", exc)
+            self.main_layout.status_bar.set_message(tr("status.ocr_failed", reason=str(exc)))
+            if view is not None:
+                self._ocr_notify(view, {"ok": False, "error": str(exc)})
+
+        self._jobs.start(
+            ocr_work,
+            on_done=ocr_done,
+            on_error=ocr_error,
+            on_progress=on_progress,
+            label="ocr",
+        )
+
+    def _ocr_close(self) -> None:
+        view = self._sender_view
+        if view is None:
+            return
+        if self._jobs.is_busy():
+            self.main_layout.status_bar.set_message(tr("status.busy"))
+            return
+        if view.is_embedded():
+            self.main_layout.reload_source_view(view)
         self.main_layout.status_bar.set_message(tr("status.idle"))
 
     def _watermark_font_overrides(self) -> dict[str, object]:
@@ -1450,7 +1702,7 @@ class MainWindow(QMainWindow):
             self.main_layout.status_bar.set_message(tr("dialog.file_menu.no_pdf"))
             logger.debug("操作被忽略：当前标签不是 PDF")
             return None
-        if self.main_layout.is_watermark_host(view):
+        if self.main_layout.is_overlay_host(view):
             self.main_layout.status_bar.set_message(tr("status.busy"))
             logger.debug("操作被忽略：当前标签处于水印面板浮层")
             return None
@@ -1613,7 +1865,7 @@ class MainWindow(QMainWindow):
     def _on_tab_closed(self, view: QtWebView | None) -> None:
         if view is None:
             return
-        self.main_layout.forget_watermark_view(view)
+        self.main_layout.forget_overlay_view(view)
         name = self._tab_previews.pop(id(view), None)
         self._tab_sources.pop(id(view), None)
         self._tab_ciphers.pop(id(view), None)
@@ -1670,6 +1922,9 @@ class MainWindow(QMainWindow):
             return
         if msg_type == "watermark":
             self.open_watermark_tab()
+            return
+        if msg_type == "ocr":
+            self.open_ocr_tab()
             return
         if msg_type == "save-as-request":
             self.save_as_current_pdf()
@@ -1733,6 +1988,18 @@ class MainWindow(QMainWindow):
                     self._delete_request(path, ranges_value)
                 else:
                     logger.warning("删除页请求字段非法：%s", payload)
+            return
+        if msg_type == "ocr-pick-file":
+            self._ocr_pick_file()
+            return
+        if msg_type == "ocr-close":
+            self._ocr_close()
+            return
+        if msg_type == "ocr-request":
+            if isinstance(payload, dict):
+                self._ocr_request(payload)
+            else:
+                logger.warning("OCR 请求字段非法：%s", payload)
             return
         if msg_type == "watermark-pick-file":
             self._watermark_pick_file()

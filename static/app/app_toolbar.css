@@ -145,6 +145,15 @@
   mask-image: url(icons/toolbarButton-watermark.svg);
 }
 
+/*
+ * "OCR" button: application-owned, placed right after the "Add Watermark"
+ * button. Routes the same intent as the menu item through the bridge.
+ */
+#ocrButton::before {
+  -webkit-mask-image: url(icons/toolbarButton-ocr.svg);
+  mask-image: url(icons/toolbarButton-ocr.svg);
+}
+
 #quickTools {
   gap: 2px;
   align-items: center;

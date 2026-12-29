@@ -11,7 +11,8 @@
   - **文件合并**：按所选顺序合并多个 PDF。
   - **文件拆分**：按页码范围或目标大小拆分，输出到指定目录。
   - **删除页**：输入如 `2-4,5-7,8-8,9` 的页码区间，删除对应页，其余保留；输出到源文件同目录并追加 `_D` 标识，同名时自动加 `_1`/`_2` 避免覆盖。
-  - **增加水印**：支持文字/图片水印，可设位置、透明度、旋转角度、前景/背景、页面范围、字号与颜色。工具栏另有「添加水印」图标按钮，入口与菜单一致。
+  - **增加水印**：支持文字/图片水印，可设位置、透明度、旋转角度、前景/背景、页面范围、字号与颜色。工具栏另有「添加水印」按钮，入口与菜单一致。
+  - **OCR 文字识别**：为扫描版 PDF 生成可检索、可复制的文字层。已有可用文本层的页面直接跳过，仅对无文本层或乱码页渲染（`pypdfium2`）后经 `RapidOCR` 识别，并按坐标以不可见文字层写回副本（原始页面内容保持不变）。可调渲染精度（DPI）与最低置信度。输出位置由用户在运行时选择：点击「开始识别」后弹出「另存为」对话框，默认建议保存到源文件同目录的 `ocr/` 下（文件名追加 `_OCR`，同名自动加序号），也可改存到任意位置；不修改原文件。
   - **加密**：为当前 PDF 设置打开密码；**清除密码**：校验原密码后移除加密。
 - **水印交互**：
   - 在已有 PDF 预览标签上使用时，水印面板以浮层嵌入当前标签；「返回」位于「清空」之前，运行按钮为「应用」，应用成功后自动关闭浮层回到 PDF 页面。
@@ -97,6 +98,8 @@ pdf-tool/
 │   ├── split_service.py    # 拆分（按范围 / 按大小）、页数探测（支持解密）
 │   ├── delete_service.py   # 删除页
 │   ├── watermark_service.py # 水印（文字/图片，加密 PDF 需密码）
+│   ├── ocr_service.py      # OCR：文本层探测 / 渲染 / 识别 / 坐标换算 / 写回
+│   ├── pdf_text_layer.py   # 公共：Type0 字体子集嵌入与不可见文字层写入
 │   └── crypto_service.py   # 加密 / 清除密码 / 加密检测与密码校验
 ├── layout/                 # PySide6 UI 层
 │   ├── constants.py        # 版本、路径、页面常量
@@ -107,13 +110,14 @@ pdf-tool/
 ├── static/                 # 前端资源（本地 HTML + 适配层）
 │   ├── index.html / pdf_viewer.html / merge.html / split.html / delete.html
 │   ├── watermark.html / watermark_overlay.html  # 水印独立页 / 标签内浮层
+│   ├── ocr.html            # OCR 独立页
 │   ├── app/                # 自有适配层（app_viewer.mjs、app_toolbar.css、样式、图标、QWebChannel 引导）
 │   └── pdfjs/              # PDF.js 发行包（第三方，不入库，见上文）
 ├── assets/                 # 应用图标 app.ico / app.png
 ├── config/                 # 运行时设置（settings.json 不入库）
 ├── logs/                   # 运行日志（不入库）
 ├── pyproject.toml          # ruff / mypy 配置
-├── requirements.txt        # 运行依赖：PySide6、pypdf
+├── requirements.txt        # 运行依赖：PySide6、pypdf、pypdfium2、RapidOCR、onnxruntime、NumPy
 ├── requirements-dev.txt    # 开发依赖
 ├── run.bat                 # 无控制台启动脚本
 └── LICENSE                 # Apache-2.0 许可证全文
@@ -127,6 +131,7 @@ pdf-tool/
 - **资源安全**：`scheme_handler.py` 用自定义 scheme 提供本地资源，强制路径规范化与根校验，防目录逃逸。
 - **公共能力复用**：页码范围解析、唯一输出命名等集中 `tools/common.py`，避免各业务重复实现。
 - **水印入口复用**：`watermark.html` 与 `watermark_overlay.html` 共享同一套 DOM 与业务脚本，仅初始化方式与按钮文案不同；浮层通过自定义 scheme 注入标签内，避免为两种入口维护两份逻辑。
+- **OCR 与文字层复用**：`ocr_service.py` 负责「文本层探测 → 按需渲染 → 识别 → 坐标换算」，`pdf_text_layer.py` 抽取自水印的 CJK Type0 字体子集化与 CID 映射能力，统一写入不可见文字层（`3 Tr` 渲染模式 + `ToUnicode` 映射），保证中英文均可被 `extract_text()` 还原；文字层以追加内容流方式写入，不覆盖原页面内容。
 - **密码缓存分层**：预览标签的解锁密码按标签缓存于 `_tab_ciphers`，独立水印页的密码按面板缓存于 `_watermark_ciphers`；页数探测统一走 `probe_page_count(path, password)`，加密文件在无缓存密码时弹框，避免同一文件重复输入。
 
 ## 许可证

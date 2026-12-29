@@ -1,6 +1,10 @@
 from __future__ import annotations
 
+import os
+import tempfile
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any, BinaryIO
 
 
 class SplitError(Exception):
@@ -57,3 +61,28 @@ def unique_target(directory: Path, filename: str) -> Path:
         if not alternative.exists():
             return alternative
         index += 1
+
+
+def atomic_write(target: Path, write: Callable[[BinaryIO], Any]) -> None:
+    """Write ``target`` via a temporary sibling file and ``os.replace``.
+
+    ``write`` receives a binary file handle. The content is fully written to a
+    temporary file in the same directory first, then atomically renamed onto
+    ``target`` so an interrupted write never leaves a truncated/corrupt target.
+    """
+    target = target.expanduser().resolve()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    fd, temp_name = tempfile.mkstemp(
+        dir=target.parent,
+        prefix=f".{target.name}.",
+        suffix=".tmp",
+    )
+    os.close(fd)
+    temp_path = Path(temp_name)
+    try:
+        with temp_path.open("wb") as handle:
+            write(handle)
+        os.replace(temp_path, target)
+    except Exception:
+        temp_path.unlink(missing_ok=True)
+        raise

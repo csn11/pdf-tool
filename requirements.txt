@@ -3,3 +3,7 @@ pypdf>=4.0.0
 fonttools>=4.50
 pillow>=10.0
 cryptography>=41
+pypdfium2>=4.30
+rapidocr>=3.10
+onnxruntime>=1.20
+numpy>=1.19,<3.0

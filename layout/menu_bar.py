@@ -119,6 +119,7 @@ class MenuBar(QMenuBar):
         self._make_action(tools_menu, tr("menu.tools.split"), "split")
         self._make_action(tools_menu, tr("menu.tools.delete"), "delete")
         self._make_action(tools_menu, tr("menu.tools.watermark"), "watermark")
+        self._make_action(tools_menu, tr("menu.tools.ocr"), "ocr")
         tools_menu.addSeparator()
         self._make_action(tools_menu, tr("menu.tools.encrypt"), "encrypt")
         self._make_action(tools_menu, tr("menu.tools.remove_password"), "remove_password")

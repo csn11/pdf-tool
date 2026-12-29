@@ -1,0 +1,518 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>PDF Tool - OCR</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        height: 100%;
+        font-family: "Microsoft YaHei UI", "Segoe UI", sans-serif;
+        color: #1f1f1f;
+        background: #f5f5f5;
+      }
+      body {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 20px;
+        box-sizing: border-box;
+      }
+      #ocr-card {
+        display: flex;
+        flex-direction: column;
+        width: 100%;
+        max-width: 760px;
+        height: 100%;
+        background: #ffffff;
+        border: 1px solid #e0e0e0;
+        border-radius: 8px;
+        box-shadow: 0 2px 10px rgba(0, 0, 0, 0.06);
+        overflow: hidden;
+      }
+      #ocr-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 14px 18px;
+        border-bottom: 1px solid #eeeeee;
+        background: #fafafa;
+      }
+      #ocr-title {
+        flex: 1;
+        font-size: 13px;
+        font-weight: 600;
+        color: #5f5f5f;
+        user-select: none;
+      }
+      #ocr-add-button,
+      #ocr-run-button {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 7px 16px;
+        font-size: 13px;
+        font-family: inherit;
+        color: #ffffff;
+        background: #1f6feb;
+        border: none;
+        border-radius: 4px;
+        cursor: pointer;
+      }
+      #ocr-add-button:hover,
+      #ocr-run-button:hover {
+        background: #1a5fcc;
+      }
+      #ocr-add-button:disabled,
+      #ocr-run-button:disabled {
+        background: #e3e3e3;
+        color: #8a8a8a;
+        cursor: not-allowed;
+      }
+      #ocr-back-button {
+        display: none;
+        align-items: center;
+        gap: 6px;
+        padding: 7px 14px;
+        font-size: 13px;
+        font-family: inherit;
+        color: #333333;
+        background: #ffffff;
+        border: 1px solid #d0d0d0;
+        border-radius: 4px;
+        cursor: pointer;
+      }
+      #ocr-back-button:hover {
+        background: #f0f0f0;
+      }
+      #ocr-body {
+        flex: 1;
+        overflow: auto;
+        padding: 18px;
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+      }
+      #ocr-file-info {
+        font-size: 13px;
+        color: #333333;
+        word-break: break-all;
+      }
+      #ocr-file-info.empty {
+        color: #999999;
+      }
+      #ocr-file-name {
+        font-weight: 600;
+        margin-right: 8px;
+      }
+      #ocr-file-pages,
+      #ocr-file-size {
+        color: #666666;
+        margin-right: 8px;
+      }
+      .ocr-section {
+        border: 1px solid #eeeeee;
+        border-radius: 6px;
+        padding: 12px 14px;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        background: #fcfcfc;
+      }
+      .ocr-row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 13px;
+        flex-wrap: wrap;
+      }
+      .ocr-row > label,
+      .ocr-row > span {
+        min-width: 76px;
+        color: #333333;
+      }
+      .ocr-row select,
+      .ocr-row input[type="number"] {
+        font-family: inherit;
+        font-size: 13px;
+        padding: 4px 6px;
+        border: 1px solid #d0d0d0;
+        border-radius: 4px;
+        background: #ffffff;
+        color: #333333;
+      }
+      .ocr-hint {
+        font-size: 12px;
+        color: #888888;
+        line-height: 1.5;
+      }
+      #ocr-progress {
+        height: 4px;
+        background: #eeeeee;
+        border-radius: 2px;
+        overflow: hidden;
+        opacity: 0;
+        transition: opacity 0.2s ease;
+      }
+      #ocr-progress.active {
+        opacity: 1;
+      }
+      #ocr-progress-bar {
+        height: 100%;
+        width: 0%;
+        background: #1f6feb;
+        transition: width 0.2s ease;
+      }
+      #ocr-status {
+        min-height: 18px;
+        font-size: 12px;
+        color: #666666;
+        word-break: break-all;
+      }
+      #ocr-footer {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        padding: 12px 18px;
+        border-top: 1px solid #eeeeee;
+        background: #fafafa;
+      }
+      #ocr-output-info {
+        font-size: 12px;
+        color: #888888;
+      }
+      #ocr-footer-actions {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+      }
+      #ocr-clear-button {
+        padding: 6px 14px;
+        font-size: 13px;
+        font-family: inherit;
+        color: #333333;
+        background: #ffffff;
+        border: 1px solid #d0d0d0;
+        border-radius: 4px;
+        cursor: pointer;
+      }
+      #ocr-clear-button:hover {
+        background: #f0f0f0;
+      }
+      #ocr-clear-button:disabled {
+        color: #b0b0b0;
+        cursor: not-allowed;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="ocr-card">
+      <div id="ocr-header">
+        <span id="ocr-title" data-i18n="ocr.title">OCR 文字识别</span>
+        <button id="ocr-add-button" type="button" data-i18n="ocr.pick_button">
+          选择 PDF
+        </button>
+      </div>
+      <div id="ocr-body">
+        <div id="ocr-file-info" class="empty">
+          <span id="ocr-file-name" data-i18n="ocr.no_file">未选择文件</span>
+          <span id="ocr-file-pages"></span>
+          <span id="ocr-file-size"></span>
+        </div>
+        <div class="ocr-section">
+          <div class="ocr-row">
+            <label for="ocr-dpi" data-i18n="ocr.dpi_label">渲染精度</label>
+            <select id="ocr-dpi">
+              <option value="150">150 DPI</option>
+              <option value="200">200 DPI</option>
+              <option value="300" selected>300 DPI</option>
+              <option value="400">400 DPI</option>
+              <option value="600">600 DPI</option>
+            </select>
+          </div>
+          <div class="ocr-row">
+            <label for="ocr-confidence" data-i18n="ocr.confidence_label"
+              >最低置信度</label
+            >
+            <input
+              id="ocr-confidence"
+              type="number"
+              min="0"
+              max="1"
+              step="0.05"
+              value="0.5"
+            />
+          </div>
+          <div class="ocr-hint" data-i18n="ocr.hint">
+            已有文本层的页面会直接跳过识别，只对扫描页或乱码页执行 OCR。识别结果以不可见文字层写入副本文件，原始页面内容保持不变。
+          </div>
+        </div>
+        <div id="ocr-progress">
+          <div id="ocr-progress-bar"></div>
+        </div>
+        <div id="ocr-status"></div>
+      </div>
+      <div id="ocr-footer">
+        <span id="ocr-output-info" data-i18n="ocr.output_info">
+          输出到源文件旁的 ocr 目录，不修改原文件
+        </span>
+        <div id="ocr-footer-actions">
+          <button id="ocr-back-button" type="button" data-i18n="ocr.back_button">
+            返回
+          </button>
+          <button id="ocr-clear-button" type="button" data-i18n="ocr.clear_button">
+            清空
+          </button>
+          <button id="ocr-run-button" type="button" data-i18n="ocr.run_button" disabled>
+            开始识别
+          </button>
+        </div>
+      </div>
+    </div>
+    <script src="app/qwebchannel.js"></script>
+    <script src="app/qwebchannel_boot.js"></script>
+    <script>
+      (function () {
+        var addButton = document.getElementById("ocr-add-button");
+        var runButton = document.getElementById("ocr-run-button");
+        var backButton = document.getElementById("ocr-back-button");
+        var clearButton = document.getElementById("ocr-clear-button");
+        var statusEl = document.getElementById("ocr-status");
+        var progressEl = document.getElementById("ocr-progress");
+        var progressBar = document.getElementById("ocr-progress-bar");
+        var fileInfo = document.getElementById("ocr-file-info");
+        var fileNameEl = document.getElementById("ocr-file-name");
+        var filePagesEl = document.getElementById("ocr-file-pages");
+        var fileSizeEl = document.getElementById("ocr-file-size");
+        var dpiSelect = document.getElementById("ocr-dpi");
+        var confidenceInput = document.getElementById("ocr-confidence");
+
+        var i18n = {};
+        var current = null;
+        var jobRunning = false;
+        var overlayMode = false;
+
+        function t(key, fallback) {
+          if (i18n && typeof i18n[key] === "string") {
+            return i18n[key];
+          }
+          return fallback || key;
+        }
+
+        function format(template, value) {
+          return String(template).replace("{n}", String(value));
+        }
+
+        function formatSize(bytes) {
+          var value = Number(bytes);
+          if (!isFinite(value) || value <= 0) {
+            return "";
+          }
+          if (value < 1024) {
+            return "1K";
+          }
+          if (value >= 1024 * 1024) {
+            return (value / (1024 * 1024)).toFixed(1) + " MB";
+          }
+          return (value / 1024).toFixed(1) + " KB";
+        }
+
+        function send(type, extra) {
+          var msg = { type: type };
+          if (extra) {
+            Object.keys(extra).forEach(function (key) {
+              msg[key] = extra[key];
+            });
+          }
+          var payload = JSON.stringify(msg);
+          if (
+            window.__bridge &&
+            typeof window.__bridge.handleOverlayIpc === "function" &&
+            overlayMode
+          ) {
+            window.__bridge.handleOverlayIpc(payload);
+            return;
+          }
+          if (window.__bridge && typeof window.__bridge.handleIpc === "function") {
+            window.__bridge.handleIpc(payload);
+            return;
+          }
+          if (window.ipc && typeof window.ipc.postMessage === "function") {
+            window.ipc.postMessage(payload);
+            return;
+          }
+          setStatus("Bridge unavailable, please reopen this page.");
+        }
+
+        function setStatus(text) {
+          statusEl.textContent = text || "";
+        }
+
+        function updateRunState() {
+          runButton.disabled = !current || !!jobRunning;
+        }
+
+        function setProgress(value, total) {
+          progressEl.classList.add("active");
+          var ratio = total > 0 ? Math.min(1, Math.max(0, value / total)) : 0;
+          progressBar.style.width = String(Math.round(ratio * 100)) + "%";
+        }
+
+        function hideProgress() {
+          progressEl.classList.remove("active");
+          progressBar.style.width = "0%";
+        }
+
+        function setRunning(running) {
+          jobRunning = !!running;
+          addButton.disabled = running;
+          clearButton.disabled = running;
+          dpiSelect.disabled = running;
+          confidenceInput.disabled = running;
+          updateRunState();
+        }
+
+        function setOverlayMode(active) {
+          overlayMode = !!active;
+          backButton.style.display = overlayMode ? "inline-flex" : "none";
+          addButton.style.display = overlayMode ? "none" : "inline-flex";
+        }
+
+        window.ocrSetOverlay = function (active) {
+          setOverlayMode(active);
+        };
+
+        function applyBootstrap(bootstrap) {
+          if (!bootstrap || typeof bootstrap !== "object") {
+            return;
+          }
+          if (bootstrap.overlay) {
+            setOverlayMode(true);
+          }
+          if (bootstrap.i18n) {
+            window.applyI18n(bootstrap.i18n);
+          }
+          if (bootstrap.file) {
+            window.ocrSetFile(bootstrap.file);
+          }
+        }
+
+        function readBootstrapFromQuery() {
+          var params = new URLSearchParams(window.location.search);
+          var raw = params.get("data");
+          if (!raw) {
+            return null;
+          }
+          try {
+            var bootstrap = JSON.parse(raw);
+            return bootstrap && typeof bootstrap === "object" ? bootstrap : null;
+          } catch (err) {
+            return null;
+          }
+        }
+
+        window.ocrSetFile = function (info) {
+          current = info && info.path ? info : null;
+          if (!current) {
+            fileInfo.classList.add("empty");
+            fileNameEl.textContent = t("ocr.no_file", "未选择文件");
+            fileNameEl.style.display = "";
+            filePagesEl.textContent = "";
+            fileSizeEl.textContent = "";
+            setStatus("");
+            setRunning(false);
+            hideProgress();
+            updateRunState();
+            return;
+          }
+          fileInfo.classList.remove("empty");
+          fileNameEl.style.display = "";
+          fileNameEl.textContent = current.name || current.path;
+          filePagesEl.textContent = current.pages
+            ? format(t("ocr.file_pages", "{n} 页"), current.pages)
+            : "";
+          fileSizeEl.textContent = current.size
+            ? "(" + formatSize(current.size) + ")"
+            : "";
+          updateRunState();
+        };
+
+        window.ocrShowProgress = function (value, total) {
+          setRunning(true);
+          setProgress(value, total);
+          setStatus(
+            format(t("ocr.status_working", "正在识别第 {n} 页…"), value) +
+              " / " +
+              String(total)
+          );
+        };
+
+        window.ocrShowResult = function (result) {
+          if (!result || typeof result !== "object") {
+            return;
+          }
+          setRunning(false);
+          hideProgress();
+          if (result.ok) {
+            setStatus(format(t("ocr.status_done", "识别完成，保存为：{n}"), result.path || ""));
+            if (overlayMode) {
+              send("ocr-close");
+            }
+          } else if (result.canceled) {
+            setStatus(t("status.ocr_canceled", "已取消识别"));
+          } else {
+            setStatus(t("ocr.status_failed", "识别失败：") + (result.error || ""));
+          }
+        };
+
+        window.applyI18n = function (messages) {
+          if (messages && typeof messages === "object") {
+            i18n = messages;
+          }
+          var nodes = document.querySelectorAll("[data-i18n]");
+          for (var i = 0; i < nodes.length; i += 1) {
+            var key = nodes[i].getAttribute("data-i18n");
+            if (i18n && typeof i18n[key] === "string") {
+              nodes[i].textContent = i18n[key];
+            }
+          }
+          if (current) {
+            window.ocrSetFile(current);
+          }
+        };
+
+        addButton.addEventListener("click", function () {
+          send("ocr-pick-file");
+        });
+
+        backButton.addEventListener("click", function () {
+          send("ocr-close");
+        });
+
+        clearButton.addEventListener("click", function () {
+          window.ocrSetFile(null);
+        });
+
+        runButton.addEventListener("click", function () {
+          if (!current) {
+            return;
+          }
+          setRunning(true);
+          setProgress(0, 1);
+          setStatus(t("ocr.status_starting", "正在准备识别…"));
+          send("ocr-request", {
+            path: current.path,
+            dpi: Number(dpiSelect.value) || 300,
+            min_confidence: Number(confidenceInput.value) || 0.5,
+          });
+        });
+
+        applyBootstrap(readBootstrapFromQuery());
+      })();
+    </script>
+  </body>
+</html>

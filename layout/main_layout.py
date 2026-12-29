@@ -25,7 +25,7 @@ class MainLayout(QWidget):
         self._history_provider = history_provider
         self._dispatcher = dispatcher
         self._pdf_documents: dict[QtWebView, str] = {}
-        self._watermark_records: dict[str, QtWebView] = {}
+        self._overlay_hosts: dict[str, QtWebView] = {}
 
         self.menubar: MenuBar = build_menubar(self, self._options, self._history_provider)
 
@@ -74,7 +74,7 @@ class MainLayout(QWidget):
     def _reload_pdf_tabs(self) -> None:
         locale = pdfjs_locale()
         for view, relative_url in list(self._pdf_documents.items()):
-            if self.is_watermark_host(view):
+            if self.is_overlay_host(view):
                 self._refresh_pdf_background(view, relative_url, locale)
                 continue
             self._apply_pdf_locale(view, relative_url, locale)
@@ -83,7 +83,7 @@ class MainLayout(QWidget):
         view = self.tab_bar.current_view()
         if view is None:
             return False
-        if self.is_watermark_host(view):
+        if self.is_overlay_host(view):
             return False
         relative_url = self._pdf_documents.get(view)
         if relative_url is not None:
@@ -99,7 +99,7 @@ class MainLayout(QWidget):
         relative_url = self._pdf_documents.get(view)
         if relative_url is None:
             return
-        if self.is_watermark_host(view):
+        if self.is_overlay_host(view):
             self._refresh_pdf_background(view, relative_url, pdfjs_locale())
             return
         self._apply_pdf_locale(view, relative_url, pdfjs_locale())
@@ -147,14 +147,14 @@ class MainLayout(QWidget):
         view.when_loaded(self._run_script(view, script))
         return view
 
-    def show_watermark_in_source(
+    def show_overlay_in_source(
         self,
         record: str,
         page: str,
         payload: str,
         dispatcher: Callable[[str], None],
     ) -> QtWebView | None:
-        view = self._watermark_records.get(record)
+        view = self._overlay_hosts.get(record)
         if view is None:
             return None
         view.set_embedded_load(page, payload)
@@ -163,8 +163,8 @@ class MainLayout(QWidget):
         self.tab_bar.select_view(view)
         return view
 
-    def register_watermark_host(self, view: QtWebView, record: str) -> None:
-        self._watermark_records[record] = view
+    def register_overlay_host(self, view: QtWebView, record: str) -> None:
+        self._overlay_hosts[record] = view
 
     def reload_source_view(self, view: QtWebView) -> None:
         view.show_base()
@@ -175,21 +175,21 @@ class MainLayout(QWidget):
         script = f"window.DesktopPdf && window.DesktopPdf.openPdf({payload});"
         view.when_loaded(self._run_script(view, script))
 
-    def active_watermark_view(self) -> QtWebView | None:
+    def active_overlay_view(self) -> QtWebView | None:
         view = self.tab_bar.current_view()
         if view is None:
             return None
-        return view if self.is_watermark_host(view) else None
+        return view if self.is_overlay_host(view) else None
 
-    def forget_watermark_view(self, view: QtWebView) -> None:
-        for key, value in list(self._watermark_records.items()):
+    def forget_overlay_view(self, view: QtWebView) -> None:
+        for key, value in list(self._overlay_hosts.items()):
             if value is view:
-                self._watermark_records.pop(key, None)
+                self._overlay_hosts.pop(key, None)
 
-    def is_watermark_host(self, view: QtWebView | None) -> bool:
+    def is_overlay_host(self, view: QtWebView | None) -> bool:
         if view is None:
             return False
-        return view in self._watermark_records.values()
+        return view in self._overlay_hosts.values()
 
     def open_html_tab(
         self,

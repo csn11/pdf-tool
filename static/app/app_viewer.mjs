@@ -309,6 +309,19 @@ function announceReady(current) {
       post({ type: "watermark" });
     });
   }
+  // Application-owned "OCR" button, placed right after the "Add Watermark"
+  // button. It opens the same OCR tab as the menu item.
+  const ocrButton = document.getElementById("ocrButton");
+  if (ocrButton && !ocrButton.dataset.bound) {
+    ocrButton.dataset.bound = "1";
+    const locale = window.__PDFJS_LOCALE_BOOT__ || navigator.language || "";
+    const ocrLabel = locale.toLowerCase().startsWith("zh") ? "OCR 文字识别" : "OCR Text Recognition";
+    ocrButton.title = ocrLabel;
+    ocrButton.setAttribute("aria-label", ocrLabel);
+    ocrButton.addEventListener("click", () => {
+      post({ type: "ocr" });
+    });
+  }
   // The native "Open File" button dispatches the viewer's "openfile" event,
   // which reloads the document inside the current tab. The desktop app
   // instead opens every document in its own tab. Intercept the click in the

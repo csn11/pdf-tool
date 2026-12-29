@@ -3,7 +3,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable
 
-from PySide6.QtCore import QUrl, QUrlQuery
+from PySide6.QtCore import Q_ARG, QMetaObject, Qt, QThread, QUrl, QUrlQuery, Slot
 from PySide6.QtGui import QDragEnterEvent, QDragMoveEvent, QDropEvent
 from PySide6.QtWebChannel import QWebChannel
 from PySide6.QtWebEngineWidgets import QWebEngineView
@@ -125,6 +125,18 @@ class QtWebView(QWidget):
         self.show_page(self._page)
 
     def eval_js(self, script: str) -> None:
+        if QThread.currentThread() is not self.thread():
+            QMetaObject.invokeMethod(
+                self,
+                "_eval_js_on_gui",
+                Qt.ConnectionType.QueuedConnection,
+                Q_ARG(str, script),
+            )
+            return
+        self._eval_js_on_gui(script)
+
+    @Slot(str)
+    def _eval_js_on_gui(self, script: str) -> None:
         if self._loaded:
             self._view.page().runJavaScript(script)
         else:
